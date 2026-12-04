@@ -22,7 +22,7 @@ export async function addUser({ username, name, division, role = division === 'S
   }
   if (division === 'Manajer' && role !== 'manager') throw new Error('Pilih peran manager untuk divisi Manajer.');
   if (role === 'staff' && reviewDivisions.length) throw new Error('Daftar divisi tinjauan hanya berlaku untuk akun peninjau.');
-  if (typeof password !== 'string' || password.length < 10 || password.length > 200) throw new ApiError(400,'Kata sandi perlu 10–200 karakter.');
+  if (typeof password !== 'string' || password.length < 6 || password.length > 200) throw new ApiError(400,'Kata sandi perlu 6–200 karakter.');
   const salt = randomBytes(16).toString('hex');
   const key = scryptSync(password, salt, 64).toString('hex');
   try {

@@ -46,12 +46,12 @@ export default function RegistrationForm({ divisions, onCreated, onBack }) {
       <div className="auth-input"><UserRound size={18}/><input id="reg-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required minLength={2} maxLength={60} pattern="[A-Za-z0-9._\-]{2,60}" aria-describedby="reg-username-hint"/></div>
       <small className="auth-hint" id="reg-username-hint">Gunakan 2–60 huruf, angka, titik, garis bawah, atau tanda hubung.</small>
       <label htmlFor="reg-password">Kata sandi</label>
-      <div className="auth-input"><KeyRound size={18}/><input id="reg-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required minLength={10} maxLength={200} aria-describedby="reg-password-hint"/>
+      <div className="auth-input"><KeyRound size={18}/><input id="reg-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required minLength={6} maxLength={200} aria-describedby="reg-password-hint"/>
         <button type="button" aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button>
       </div>
-      <small className="auth-hint" id="reg-password-hint">Gunakan minimal 10 karakter.</small>
+      <small className="auth-hint" id="reg-password-hint">Gunakan minimal 6 karakter.</small>
       <label htmlFor="reg-confirmation">Konfirmasi kata sandi</label>
-      <div className="auth-input"><KeyRound size={18}/><input id="reg-confirmation" name="confirmation" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required minLength={10} maxLength={200}/></div>
+      <div className="auth-input"><KeyRound size={18}/><input id="reg-confirmation" name="confirmation" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required minLength={6} maxLength={200}/></div>
       <button type="submit" className="enter-button" disabled={busy}>{busy && <LoaderCircle size={17} className="app-spin"/>}Buat akun</button>
     </form>
     <div className="auth-switch"><button type="button" disabled={busy} onClick={onBack}>Kembali ke halaman masuk</button></div>
