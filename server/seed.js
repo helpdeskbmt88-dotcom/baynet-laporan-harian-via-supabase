@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url';
-import { db, transaction } from './db.js';
+import { closeDatabase, db, transaction } from './db.js';
 import { addUser } from './accounts.js';
 import { financial, operational, regularDivisions, todayWIB } from './config.js';
 import { addHistory } from './reports.js';
@@ -19,7 +19,7 @@ const examples = [
 
 export async function seedDemo() {
   return transaction(async () => {
-    if ((await db.get('SELECT CAST(COUNT(*) AS INTEGER) AS n FROM users')).n) return false;
+    if (Number((await db.get('SELECT COUNT(*) AS n FROM users')).n)) return false;
     const password = process.env.BAYNET_DEMO_PASSWORD;
     if (!password || password.length < 10 || password.length > 200) {
       throw new Error('Tetapkan BAYNET_DEMO_PASSWORD sepanjang 10–200 karakter untuk membuat akun demo.');
@@ -42,7 +42,7 @@ export async function seedDemo() {
       if (status === 'approved') sequence.push(['approved',financial.includes(division) ? financeManager : manager,'',timestamp('11')]);
       if (status === 'revision') sequence.push(['revision',supervisor,'Mohon lengkapi hasil pekerjaan dan rencana tindak lanjut.',timestamp('10')]);
       const slot = regularDivisions.includes(division) ? 'Harian' : shift;
-      const id = (await db.get('INSERT INTO reports(author_id,date,shift,slot,status,activities,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id', owner,day,shift,slot,status,JSON.stringify(activities),sequence.length,sequence[0][3],sequence.at(-1)[3])).id;
+      const id = await db.insert('INSERT INTO reports(author_id,date,shift,slot,status,activities,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', owner,day,shift,slot,status,JSON.stringify(activities),sequence.length,sequence[0][3],sequence.at(-1)[3]);
       for (const item of sequence) await addHistory(id,...item);
     };
     const stages = ['supervisor_approved','supervisor_approved','submitted','approved','supervisor_approved','approved','supervisor_approved','approved'];
@@ -53,11 +53,15 @@ export async function seedDemo() {
     }
     await sample('Helpdesk',accounts.Helpdesk,date,'Siang','submitted',[{activity:'Serah terima tiket',result:'Dua tiket diteruskan ke tim lapangan.',obstacle:'',followUp:'Periksa jawaban tim lapangan.',detail:'HD-0252'}],9);
     await sample('Supervisor',supervisor,date,'Pagi','submitted',[{activity:'Koordinasi shift operasional',result:'Tim pagi telah menyerahkan prioritas penanganan gangguan.',obstacle:'',followUp:'Pastikan dua tiket tertunda mendapatkan pembaruan.',detail:'Koordinasi lintas divisi'}],3);
-    await db.run('INSERT INTO settings(key,value) VALUES(?,?)', 'demo','1');
+    await db.run('INSERT INTO settings VALUES(?,?)', 'demo','1');
     return true;
   });
 }
-export const hasDemo = async () => (await db.get("SELECT value FROM settings WHERE key='demo'"))?.value === '1';
+export const hasDemo = async () => (await db.get("SELECT value FROM settings WHERE settings.key='demo'"))?.value === '1';
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.log(await seedDemo() ? 'Akun dan laporan contoh BAYNET berhasil dibuat.' : 'Database sudah berisi akun. Data yang ada tetap tersimpan.');
+  try {
+    console.log(await seedDemo() ? 'Akun dan laporan contoh BAYNET berhasil dibuat.' : 'Database sudah berisi akun. Data yang ada tetap tersimpan.');
+  } finally {
+    await closeDatabase();
+  }
 }

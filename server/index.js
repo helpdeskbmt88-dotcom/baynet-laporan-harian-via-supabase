@@ -4,9 +4,10 @@ import path from 'node:path';
 import { attachmentDivisions, divisions, host, operational, port, regularDivisions, root, shifts, todayWIB } from './config.js';
 import { addUser, authenticate, closeSession, makeSession, sessionUser } from './accounts.js';
 import { hasDemo, seedDemo } from './seed.js';
+import { databaseDriver } from './db.js';
 import { ApiError, addAttachment, attachment, deleteReport, getReport, listReports, reviewReport, saveReport, submitReport, summary } from './reports.js';
 
-if (!process.env.SUPABASE_DB_URL && !process.env.VERCEL && process.env.BAYNET_DEMO !== '0' && process.env.BAYNET_DEMO_PASSWORD && process.env.NODE_ENV !== 'production') await seedDemo();
+if (databaseDriver === 'sqlite' && !process.env.VERCEL && process.env.BAYNET_DEMO !== '0' && process.env.BAYNET_DEMO_PASSWORD && process.env.NODE_ENV !== 'production') await seedDemo();
 const app = express();
 app.disable('x-powered-by');
 const api = express.Router();
@@ -96,7 +97,17 @@ app.use((error,_req,res,_next) => {
   res.status(status).json({error:message,...(error.fields ? {fields:error.fields} : {})});
 });
 export default app;
-if (!process.env.VERCEL) {
-  const server = app.listen(port,host,() => console.log('BAYNET berjalan di http://' + host + ':' + server.address().port));
-  server.on('error',error => { console.error('Server gagal dimulai: ' + error.message); process.exitCode = 1; });
+export function startServer() {
+  const server = app.listen(port,host,error => {
+    if (error) {
+      console.error('Server gagal dimulai: ' + error.message);
+      process.exitCode = 1;
+      return;
+    }
+    const actualPort = server.address().port;
+    console.log(`BAYNET berjalan di http://${host}:${actualPort}`);
+    if (host === '127.0.0.1') console.log(`Domain lokal BAYNET: http://baynet.localhost:${actualPort}`);
+  });
+  return server;
 }
+if (!process.env.VERCEL && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) startServer();

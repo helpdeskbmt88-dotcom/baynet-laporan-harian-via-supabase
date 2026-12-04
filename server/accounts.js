@@ -25,9 +25,14 @@ export async function addUser({ username, name, division, role = division === 'S
   if (typeof password !== 'string' || password.length < 10 || password.length > 200) throw new ApiError(400,'Kata sandi perlu 10–200 karakter.');
   const salt = randomBytes(16).toString('hex');
   const key = scryptSync(password, salt, 64).toString('hex');
-  const result = await db.get('INSERT INTO users(username,name,division,role,review_divisions,password_hash) VALUES(?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING RETURNING id', username.toLowerCase(), name.trim(), division, role, JSON.stringify(reviewDivisions), salt + ':' + key);
-  if (!result) throw new ApiError(409,'Nama pengguna sudah digunakan. Pilih nama pengguna lain.');
-  return result.id;
+  try {
+    return await db.insert('INSERT INTO users(username,name,division,role,review_divisions,password_hash) VALUES(?,?,?,?,?,?)', username.toLowerCase(), name.trim(), division, role, JSON.stringify(reviewDivisions), salt + ':' + key);
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY' || error.code === '23505' || error.errcode === 2067) {
+      throw new ApiError(409,'Nama pengguna sudah digunakan. Pilih nama pengguna lain.');
+    }
+    throw error;
+  }
 }
 
 const fallbackSalt = randomBytes(16).toString('hex');

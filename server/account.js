@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { addUser } from './accounts.js';
 import { divisions } from './config.js';
+import { closeDatabase } from './db.js';
 
 try {
   const { values } = parseArgs({options:{
@@ -15,4 +16,6 @@ try {
   console.error('Contoh: node server/account.js --username dina --name "Dina Putri" --division Helpdesk');
   console.error('Peran: staff, supervisor, manager. Pilihan divisi: ' + divisions.join(', ') + '.');
   process.exitCode = 1;
+} finally {
+  await closeDatabase();
 }

@@ -56,6 +56,7 @@ export const db = {
   async all(sql, ...args) { return (await query(sql, args)).rows; },
   async get(sql, ...args) { return (await query(sql, args)).rows[0]; },
   run(sql, ...args) { return query(sql, args); },
+  insert: async (sql, ...args) => (await query(sql + ' RETURNING id', args)).rows[0].id,
 };
 
 const schemaExists = "SELECT to_regclass('baynet.settings') IS NOT NULL AS ready";

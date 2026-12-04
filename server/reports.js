@@ -108,7 +108,7 @@ export async function saveReport(user, id, input = {}) {
       await db.run('UPDATE reports SET date=?,shift=?,slot=?,activities=?,version=version+1,updated_at=? WHERE id=?', input.date,input.shift,slot,activities,now(),id);
     } else {
       const ts = now();
-      id = (await db.get('INSERT INTO reports(author_id,date,shift,slot,activities,created_at,updated_at) VALUES(?,?,?,?,?,?,?) RETURNING id', user.id,input.date,input.shift,slot,activities,ts,ts)).id;
+      id = await db.insert('INSERT INTO reports(author_id,date,shift,slot,activities,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', user.id,input.date,input.shift,slot,activities,ts,ts);
       await addHistory(id, 'draft', user.id);
     }
     return getReport(user, id);
@@ -171,7 +171,7 @@ export async function addAttachment(user,id,input) {
     const bytes = Buffer.from(input.data,'base64');
     if (!bytes.length || bytes.length > 3*1024*1024 || !type.valid(bytes)) fail(422,'Isi file tidak sesuai dengan tipe atau batas ukuran yang diizinkan.');
     if (await db.get('SELECT id FROM attachments WHERE report_id=? AND name=? AND mime=? AND content=?', id,name,input.mime,bytes)) return getReport(user,id);
-    if ((await db.get('SELECT CAST(COUNT(*) AS INTEGER) AS n FROM attachments WHERE report_id=?', id)).n >= 5) fail(422,'Batas lima lampiran per laporan telah tercapai.');
+    if (Number((await db.get('SELECT COUNT(*) AS n FROM attachments WHERE report_id=?', id)).n) >= 5) fail(422,'Batas lima lampiran per laporan telah tercapai.');
     await db.run('INSERT INTO attachments(report_id,name,mime,size,content) VALUES(?,?,?,?,?)', id,name,input.mime,bytes.length,bytes);
     await touch(id);
     return getReport(user,id);

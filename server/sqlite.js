@@ -22,6 +22,7 @@ export const db = {
   all(sql, ...args) { return exclusive(() => client.prepare(sql).all(...args)); },
   get(sql, ...args) { return exclusive(() => client.prepare(sql).get(...args)); },
   run(sql, ...args) { return exclusive(() => client.prepare(sql).run(...args)); },
+  insert(sql, ...args) { return exclusive(() => client.prepare(sql).run(...args).lastInsertRowid); },
 };
 
 export function transaction(fn) {
