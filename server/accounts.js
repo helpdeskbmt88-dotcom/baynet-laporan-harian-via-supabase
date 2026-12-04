@@ -10,14 +10,18 @@ export function publicUser(row) {
   return { id, username, name, division, role, reviewDivisions: JSON.parse(review_divisions) };
 }
 
-export async function addUser({ username, name, division, role = division === 'Supervisor' ? 'supervisor' : division === 'Manajer' ? 'manager' : 'staff', reviewDivisions = [], password }) {
+const leadership = new Map([['Supervisor','supervisor'],['Manajer','manager'],['Direktur','director']]);
+
+export async function addUser({ username, name, division, role = leadership.get(division) || 'staff', reviewDivisions = [], password }) {
   if (typeof username !== 'string' || !/^[\w.-]{2,60}$/.test(username) || typeof name !== 'string' || !name.trim() || name.length > 100 || !divisions.includes(division)) {
     throw new ApiError(400,'Periksa nama pengguna, nama lengkap, dan divisi.');
   }
-  if (!['staff', 'supervisor', 'manager'].includes(role) || !Array.isArray(reviewDivisions) || reviewDivisions.some(d => !operational.includes(d))) {
+  if (!['staff', 'supervisor', 'manager', 'director', 'pending'].includes(role) || !Array.isArray(reviewDivisions) || reviewDivisions.some(d => !operational.includes(d))) {
     throw new Error('Peran atau daftar divisi tinjauan tidak valid.');
   }
-  if (division === 'Supervisor' && (role !== 'supervisor' || !reviewDivisions.length)) {
+  if (role === 'pending' && (!['Direktur','Supervisor'].includes(division) || reviewDivisions.length)) throw new Error('Pengajuan peran tidak valid.');
+  if (role !== 'pending' && (role === 'director' || division === 'Direktur') && !(division === 'Direktur' && role === 'director')) throw new Error('Peran Direktur tidak valid.');
+  if (division === 'Supervisor' && role !== 'pending' && (role !== 'supervisor' || !reviewDivisions.length)) {
     throw new Error('Akun divisi Supervisor memerlukan peran supervisor dan setidaknya satu divisi tinjauan (--review).');
   }
   if (division === 'Manajer' && role !== 'manager') throw new Error('Pilih peran manager untuk divisi Manajer.');
@@ -35,13 +39,29 @@ export async function addUser({ username, name, division, role = division === 'S
   }
 }
 
+export async function approveLeadership(username, reviewDivisions = []) {
+  if (typeof username !== 'string' || !/^[\w.-]{2,60}$/.test(username)) throw new ApiError(400,'Isi nama pengguna yang valid.');
+  const name = username.toLowerCase();
+  const account = await db.get("SELECT division FROM users WHERE username=? AND role='pending'", name);
+  if (!account || !['Supervisor','Direktur'].includes(account.division)) throw new ApiError(404,'Pengajuan akun pimpinan tidak ditemukan.');
+  const role = leadership.get(account.division);
+  if (role === 'supervisor' ? !reviewDivisions.length || reviewDivisions.some(d => !operational.includes(d)) : reviewDivisions.length) {
+    throw new ApiError(400,'Isi --review dengan divisi operasional untuk Supervisor. Direktur tidak memerlukan --review.');
+  }
+  const result = await db.run("UPDATE users SET role=?, review_divisions=? WHERE username=? AND role='pending'", role, JSON.stringify(reviewDivisions), name);
+  if (!(result.affectedRows ?? result.rowCount ?? result.changes)) throw new ApiError(409,'Pengajuan akun sudah diproses.');
+}
+
 const fallbackSalt = randomBytes(16).toString('hex');
 export async function authenticate(username, password) {
   if (typeof username !== 'string' || typeof password !== 'string' || password.length > 200 || username.length > 60) return null;
   const row = await db.get('SELECT * FROM users WHERE username=?', username.trim().toLowerCase());
   const [salt, expected] = row?.password_hash.split(':') || [fallbackSalt, '00'.repeat(64)];
   const actual = scryptSync(password, salt, 64);
-  return timingSafeEqual(actual, Buffer.from(expected, 'hex')) && row ? publicUser(row) : null;
+  if (!timingSafeEqual(actual, Buffer.from(expected, 'hex')) || !row) return null;
+  if (row.role === 'pending') throw new ApiError(403,'Pengajuan akun masih menunggu persetujuan administrator.');
+  if (row.role === 'rejected') throw new ApiError(403,'Pengajuan akun ditolak.');
+  return publicUser(row);
 }
 
 export async function makeSession(userId) {

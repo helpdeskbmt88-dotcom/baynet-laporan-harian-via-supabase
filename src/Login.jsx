@@ -31,9 +31,9 @@ export default function Login({ expired = false }) {
     setRegistering(true)
   }
 
-  function accountCreated(newUsername) {
+  function accountCreated(newUsername, awaitingApproval) {
     setUsername(newUsername)
-    setNotice('Akun berhasil dibuat. Masukkan kata sandi Anda untuk masuk.')
+    setNotice(awaitingApproval ? 'Pengajuan akun diterima. Tunggu persetujuan administrator sebelum masuk.' : 'Akun berhasil dibuat. Masukkan kata sandi Anda untuk masuk.')
     setRegistering(false)
   }
 

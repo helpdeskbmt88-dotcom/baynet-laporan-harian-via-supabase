@@ -22,8 +22,8 @@ export default function RegistrationForm({ divisions, onCreated, onBack }) {
     pending.current = true
     setBusy(true)
     try {
-      await api('/register', { method: 'POST', body: { name: name.trim(), username: username.trim(), division, password } })
-      onCreated(username.trim())
+      const { pending: awaitingApproval } = await api('/register', { method: 'POST', body: { name: name.trim(), username: username.trim(), division, password } })
+      onCreated(username.trim(), awaitingApproval)
     } catch (err) {
       setError(err.message)
     } finally {
