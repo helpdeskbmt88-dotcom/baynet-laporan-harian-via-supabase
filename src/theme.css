@@ -1,0 +1,46 @@
+[data-theme="dark"] .login-page {
+  color-scheme: dark;
+  --night-surface: #192433;
+  --night-raised: #223145;
+  --night-line: #39495d;
+  --night-ink: #ebf1fa;
+  --night-muted: #b3c1d3;
+  --night-blue: #a4c5ff;
+  --night-blue-bg: #233956;
+  --night-green: #91e0b7;
+  --night-green-bg: #193b30;
+  --night-red: #ffb0b9;
+  --night-red-bg: #482832;
+}
+
+.theme-toggle {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--night-line, #d7dfe9);
+  border-radius: 9px;
+  background: var(--night-surface, white);
+  color: var(--night-ink, #36445d);
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  background: var(--night-raised, #edf3ff);
+}
+
+.auth-brand-row > .theme-toggle[aria-pressed="false"] {
+  outline: 3px solid #638bfe;
+  outline-offset: 3px;
+}
+
+.auth-brand-row > .theme-toggle[aria-pressed="false"]:focus-visible {
+  outline-color: #224cca;
+}
+
+[data-theme="dark"] .auth-logo {
+  background: #f5f8ff;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
