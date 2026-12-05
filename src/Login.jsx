@@ -8,7 +8,7 @@ const demoGroups = [
   ['Divisi operasional', [['noc','NOC'],['helpdesk','Helpdesk'],['customer-service','Customer Service'],['teknisi','Teknisi'],['gudang','Gudang'],['cleaning-service','Cleaning Service'],['finance','Finance'],['accounting','Accounting']]],
 ]
 
-export default function Login({ expired = false }) {
+export default function Login({ expired = false, themeToggle }) {
   const { login, meta, user } = useAuth()
   const [username, setUsername] = useState(expired ? user.username : '')
   const [password, setPassword] = useState('')
@@ -69,7 +69,10 @@ export default function Login({ expired = false }) {
     </section>
     <section className="login-content">
       <div className="login-inner">
-        <img className="auth-logo" src="/baynet-logo.png" alt="BAYNET — PT. Bayu Multimedia Telekomunikasi" width="174" height="50"/>
+        <div className="auth-brand-row">
+          <img className="auth-logo" src="/baynet-logo.png" alt="BAYNET — PT. Bayu Multimedia Telekomunikasi" width="174" height="50"/>
+          {themeToggle}
+        </div>
         <h2>{registering ? 'Buat akun baru' : expired ? 'Masuk kembali' : 'Masuk ke ruang kerja'}</h2>
         <p className="login-intro">{registering ? 'Daftarkan akun staf untuk mengisi laporan harian divisi Anda.' : expired ? 'Sesi Anda berakhir. Masuk dengan akun yang sama untuk melanjutkan pekerjaan.' : 'Gunakan akun BAYNET Anda untuk mengakses laporan harian.'}</p>
         {registering ? <RegistrationForm divisions={meta.registrationDivisions} onCreated={accountCreated} onBack={() => setRegistering(false)}/> : <>

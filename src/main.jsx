@@ -10,7 +10,20 @@ import Layout from './Layout.jsx'
 import { Dashboard, Summary } from './dashboard/index.jsx'
 import { ReportList, ReportForm, ReportDetail } from './reports/index.jsx'
 
+import ThemeToggle, { initialTheme } from './ThemeToggle.jsx'
+import './theme.css'
+
+document.documentElement.dataset.theme = initialTheme()
+
 function App() {
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme)
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    setTheme(next)
+    try { localStorage.setItem('baynet-theme', next) } catch { /* Keep the session preference. */ }
+  }
+  const themeToggle = <ThemeToggle theme={theme} onToggle={toggleTheme}/>
   const [user, setUser] = useState(null)
   const [meta, setMeta] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -43,7 +56,7 @@ function App() {
   useEffect(()=>{if (!user) document.title = 'Masuk · Laporan Harian BAYNET'},[user])
   if (loading || error) return <main className="boot-screen"><img src="/baynet-logo.png" alt="BAYNET"/>{loading ? <p role="status"><LoaderCircle size={18} className="app-spin"/> Membuka ruang kerja…</p> : <><p role="alert">{error}</p><button className="boot-retry" onClick={()=>setAttempt(value=>value+1)}>Coba lagi</button></>}</main>
   return <AuthContext.Provider value={{user,meta,login,logout}}>
-    {!user ? <Login/> : <>
+    {!user ? <Login themeToggle={themeToggle}/> : <>
       <div inert={expired || undefined} aria-hidden={expired || undefined}><Routes>
         <Route element={<Layout/>}>
           <Route path="ringkasan" element={<Summary/>}/>
@@ -57,7 +70,7 @@ function App() {
           </>}
         </Route>
       </Routes></div>
-      {expired && <Login expired/>}
+      {expired && <Login expired themeToggle={themeToggle}/>}
     </>}
   </AuthContext.Provider>
 }
