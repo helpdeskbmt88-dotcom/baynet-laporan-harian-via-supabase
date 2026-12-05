@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { attachmentDivisions, divisions, host, operational, port, regularDivisions, root, shifts, todayWIB } from './config.js';
-import { addUser, authenticate, closeSession, makeSession, sessionUser } from './accounts.js';
+import { authenticate, closeSession, makeSession, sessionUser } from './accounts.js';
+import { approveRegistration, registerAccount, showRegistrationApproval } from './registration.js';
 import { hasDemo, seedDemo } from './seed.js';
 import { databaseDriver } from './db.js';
 import { ApiError, addAttachment, attachment, deleteReport, getReport, listReports, reviewReport, saveReport, submitReport, summary } from './reports.js';
@@ -39,9 +40,13 @@ api.get('/meta', async (_req,res) => res.json({divisions,registrationDivisions,a
 api.post('/register', async (req,res) => {
   const { username, name, division, password } = req.body || {};
   if (!registrationDivisions.includes(division)) throw new ApiError(400,'Pilih divisi yang tersedia.');
-  const pending = ['Supervisor','Direktur'].includes(division);
-  await addUser({ username, name, division, password, role:pending ? 'pending' : 'staff' });
-  res.status(201).json({ok:true,pending});
+  await registerAccount({ username, name, division, password });
+  res.status(201).json({ok:true,pending:true});
+});
+api.get('/register/approval', showRegistrationApproval);
+api.post('/register/approval', async (req,res) => {
+  await approveRegistration(req.body || {});
+  res.json({ok:true});
 });
 const attempts = new Map();
 api.post('/login', async (req,res) => {

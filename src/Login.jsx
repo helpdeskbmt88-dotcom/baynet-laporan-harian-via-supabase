@@ -31,9 +31,9 @@ export default function Login({ expired = false, themeToggle }) {
     setRegistering(true)
   }
 
-  function accountCreated(newUsername, awaitingApproval) {
+  function accountCreated(newUsername) {
     setUsername(newUsername)
-    setNotice(awaitingApproval ? 'Pengajuan akun diterima. Tunggu persetujuan administrator sebelum masuk.' : 'Akun berhasil dibuat. Masukkan kata sandi Anda untuk masuk.')
+    setNotice('Pengajuan akun sudah dikirim ke administrator melalui email. Anda dapat masuk setelah akun disetujui.')
     setRegistering(false)
   }
 
@@ -74,7 +74,7 @@ export default function Login({ expired = false, themeToggle }) {
           {themeToggle}
         </div>
         <h2>{registering ? 'Buat akun baru' : expired ? 'Masuk kembali' : 'Masuk ke ruang kerja'}</h2>
-        <p className="login-intro">{registering ? 'Daftarkan akun staf untuk mengisi laporan harian divisi Anda.' : expired ? 'Sesi Anda berakhir. Masuk dengan akun yang sama untuk melanjutkan pekerjaan.' : 'Gunakan akun BAYNET Anda untuk mengakses laporan harian.'}</p>
+        <p className="login-intro">{registering ? 'Isi data Anda untuk mengajukan akun. Administrator akan memeriksa pendaftaran Anda.' : expired ? 'Sesi Anda berakhir. Masuk dengan akun yang sama untuk melanjutkan pekerjaan.' : 'Gunakan akun BAYNET Anda untuk mengakses laporan harian.'}</p>
         {registering ? <RegistrationForm divisions={meta.registrationDivisions} onCreated={accountCreated} onBack={() => setRegistering(false)}/> : <>
         {notice && <div className="auth-notice" role="status"><Check size={17}/>{notice}</div>}
         {error && <div className="app-error" role="alert"><AlertCircle size={17}/>{error}</div>}

@@ -19,7 +19,7 @@ export async function addUser({ username, name, division, role = leadership.get(
   if (!['staff', 'supervisor', 'manager', 'director', 'pending'].includes(role) || !Array.isArray(reviewDivisions) || reviewDivisions.some(d => !operational.includes(d))) {
     throw new Error('Peran atau daftar divisi tinjauan tidak valid.');
   }
-  if (role === 'pending' && (!['Direktur','Supervisor'].includes(division) || reviewDivisions.length)) throw new Error('Pengajuan peran tidak valid.');
+  if (role === 'pending' && (division === 'Manajer' || reviewDivisions.length)) throw new Error('Pengajuan peran tidak valid.');
   if (role !== 'pending' && (role === 'director' || division === 'Direktur') && !(division === 'Direktur' && role === 'director')) throw new Error('Peran Direktur tidak valid.');
   if (division === 'Supervisor' && role !== 'pending' && (role !== 'supervisor' || !reviewDivisions.length)) {
     throw new Error('Akun divisi Supervisor memerlukan peran supervisor dan setidaknya satu divisi tinjauan (--review).');
@@ -42,13 +42,18 @@ export async function addUser({ username, name, division, role = leadership.get(
 export async function approveLeadership(username, reviewDivisions = []) {
   if (typeof username !== 'string' || !/^[\w.-]{2,60}$/.test(username)) throw new ApiError(400,'Isi nama pengguna yang valid.');
   const name = username.toLowerCase();
-  const account = await db.get("SELECT division FROM users WHERE username=? AND role='pending'", name);
+  const account = await db.get("SELECT id, division FROM users WHERE username=? AND role='pending'", name);
   if (!account || !['Supervisor','Direktur'].includes(account.division)) throw new ApiError(404,'Pengajuan akun pimpinan tidak ditemukan.');
-  const role = leadership.get(account.division);
+  await activatePendingAccount(account, reviewDivisions);
+}
+
+export async function activatePendingAccount(account, reviewDivisions) {
+  const role = leadership.get(account.division) || 'staff';
+  if (!Array.isArray(reviewDivisions)) throw new ApiError(400,'Daftar divisi tinjauan tidak valid.');
   if (role === 'supervisor' ? !reviewDivisions.length || reviewDivisions.some(d => !operational.includes(d)) : reviewDivisions.length) {
-    throw new ApiError(400,'Isi --review dengan divisi operasional untuk Supervisor. Direktur tidak memerlukan --review.');
+    throw new ApiError(400,'Pilih divisi tinjauan untuk Supervisor.');
   }
-  const result = await db.run("UPDATE users SET role=?, review_divisions=? WHERE username=? AND role='pending'", role, JSON.stringify(reviewDivisions), name);
+  const result = await db.run("UPDATE users SET role=?, review_divisions=? WHERE id=? AND role='pending'", role, JSON.stringify([...new Set(reviewDivisions)]), account.id);
   if (!(result.affectedRows ?? result.rowCount ?? result.changes)) throw new ApiError(409,'Pengajuan akun sudah diproses.');
 }
 
