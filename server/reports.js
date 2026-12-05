@@ -1,6 +1,8 @@
 import { db, transaction } from './db.js';
 import { attachmentDivisions, divisions, operational, regularDivisions, shifts, statuses, todayWIB } from './config.js';
 
+import { activityDuration, isActivityTime } from '../src/reports/activity-time.js';
+
 import { ApiError } from './errors.js';
 export { ApiError };
 const fail = (status, message, fields) => { throw new ApiError(status, message, fields); };
@@ -90,7 +92,16 @@ function validateInput(input) {
   if (!Array.isArray(activities) || activities.length > 30) fail(422, 'Satu laporan dapat berisi hingga 30 aktivitas.');
   return activities.map((a, index) => {
     if (!a || typeof a !== 'object' || Array.isArray(a)) fail(422, 'Periksa aktivitas ke-' + (index + 1) + '.');
-    return Object.fromEntries(['activity','result','obstacle','followUp','detail'].map(k => [k, readText(a[k], 1000, 'Setiap kolom aktivitas')]));
+    const row = Object.fromEntries(['activity','result','obstacle','followUp','detail'].map(k => [k, readText(a[k], 1000, 'Setiap kolom aktivitas')]));
+    for (const key of ['startTime', 'endTime']) {
+      const time = a[key];
+      if (time == null || time === '') continue;
+      if (!isActivityTime(time)) fail(422, `Gunakan format jam HH:MM pada aktivitas ${index + 1}.`);
+      row[key] = time;
+    }
+    const durationMinutes = activityDuration(row.startTime, row.endTime);
+    if (durationMinutes !== null) row.durationMinutes = durationMinutes;
+    return row;
   });
 }
 export async function addHistory(reportId, status, actorId, note = '', at = now()) {
@@ -133,6 +144,7 @@ export async function submitReport(user, id, version) {
     checkVersion(row,version);
     const activities = JSON.parse(row.activities);
     if (!activities.length || activities.some(a => !a.activity || !a.result)) fail(422,'Isi aktivitas dan hasil pada setiap baris sebelum mengirim laporan.');
+    if (activities.some(a => Boolean(a.startTime) !== Boolean(a.endTime))) fail(422, 'Lengkapi jam mulai dan jam selesai pada aktivitas yang mencantumkan waktu pengerjaan.');
     if (row.date > todayWIB()) fail(422,'Laporan untuk tanggal mendatang belum dapat dikirim.');
     await setStatus(id,user.division === 'Manajer' ? 'approved' : 'submitted',user.id);
     return getReport(user,id);

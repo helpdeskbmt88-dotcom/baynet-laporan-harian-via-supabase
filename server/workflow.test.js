@@ -28,6 +28,31 @@ test('Sesi tersimpan dan dapat diakhiri', async () => {
   await closeSession(token);
   assert.equal(await sessionUser(token),null);
 });
+test('Jam pengerjaan tersimpan per aktivitas dan durasi dihitung oleh server', async () => {
+  const timed = { ...form, date: '2025-04-08', activities: [
+    { ...activity, startTime: '08:15', endTime: '09:45', durationMinutes: 5 },
+    { ...activity, startTime: '23:50', endTime: '00:10' },
+    { ...activity, startTime: '10:00', endTime: '10:00' },
+    activity,
+  ] };
+  let report = await saveReport(agent, null, timed);
+  const saved = await getReport(agent, report.id);
+  assert.deepEqual(saved.activities.map(row => [row.startTime, row.endTime, row.durationMinutes]), [
+    ['08:15', '09:45', 90], ['23:50', '00:10', 20], ['10:00', '10:00', 0], [undefined, undefined, undefined],
+  ]);
+
+  const partial = { ...activity, startTime: '08:15' };
+  report = await saveReport(agent, report.id, { ...timed, version: report.version, activities: [partial] });
+  assert.equal(report.activities[0].startTime, '08:15');
+  await assert.rejects(submitReport(agent, report.id, report.version), isError(422));
+  await assert.rejects(saveReport(agent, report.id, { ...timed, version: report.version, activities: [
+    { ...partial, endTime: '24:00' },
+  ] }), isError(422));
+
+  report = await saveReport(agent, report.id, { ...timed, version: report.version });
+  report = await submitReport(agent, report.id, report.version);
+  assert.equal(report.activities[0].durationMinutes, 90);
+});
 test('Draf, bukti, revisi, dua tingkat persetujuan, dan ringkasan per shift', async () => {
   let report = await saveReport(agent,null,{...form,activities:[]});
   await assert.rejects(async () => await submitReport(agent,report.id,report.version),isError(422));

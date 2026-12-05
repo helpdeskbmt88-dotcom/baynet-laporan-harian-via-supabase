@@ -3,6 +3,7 @@ import { CalendarDays, Check, ChevronDown, ClipboardList, Clock3, Download, File
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, useAuth } from '../shared.jsx';
 import { Back, details, errorMessage, fileSize, Loading, Notice, prettyDate, Status, statusLabel, timestamp, useRemote } from './common.jsx';
+import { formatActivityDuration } from './activity-time.js';
 
 function briefPoints(rows, select) {
   const selected = [];
@@ -44,7 +45,13 @@ function ReportReview({ report, onDone }) {
   </section>;
 }
 function ActivityRow({ row, index, division }) {
-  const info = [['Hasil', row.result], ['Kendala', row.obstacle], ['Tindak lanjut', row.followUp], [details[division]?.[0] || 'Keterangan', row.detail]];
+  const info = [
+    ['Mulai Pengerjaan', row.startTime && `${row.startTime} WIB`],
+    ['Selesai Pengerjaan', row.endTime && `${row.endTime} WIB${row.startTime && row.endTime < row.startTime ? ' (hari berikutnya)' : ''}`],
+    ['Total Waktu Pengerjaan', formatActivityDuration(row.durationMinutes)],
+    ['Hasil', row.result], ['Kendala', row.obstacle], ['Tindak lanjut', row.followUp],
+    [details[division]?.[0] || 'Keterangan', row.detail],
+  ];
   return <details className="br-activity-detail" open={index === 0}>
     <summary><span className="br-index">{index + 1}</span><strong>{row.activity || 'Aktivitas belum diisi'}</strong><ChevronDown size={15}/></summary>
     <dl className="br-defs">{info.filter(([, v]) => v).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>

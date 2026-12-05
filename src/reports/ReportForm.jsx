@@ -3,8 +3,9 @@ import { CalendarDays, Check, ClipboardList, FilePlus2, FileText, LoaderCircle, 
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth, api } from '../shared.jsx';
 import { Back, details, errorMessage, evidenceDivisions, fileSize, Loading, Notice, useRemote, wibDate } from './common.jsx';
+import { activityDuration, formatActivityDuration } from './activity-time.js';
 
-const emptyActivity = () => ({ activity: '', result: '', obstacle: '', followUp: '', detail: '' });
+const emptyActivity = () => ({ activity: '', result: '', obstacle: '', followUp: '', detail: '', startTime: '', endTime: '' });
 const accepted = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' };
 function fileMime(file) {
   if (file.type) return file.type;
@@ -21,9 +22,16 @@ function encodeFile(file) {
 }
 function ActivityEditor({ row, index, division, update, remove, canRemove }) {
   const [field, placeholder] = details[division] || ['Keterangan divisi', 'Tambahkan keterangan'];
+  const duration = formatActivityDuration(activityDuration(row.startTime, row.endTime));
   return <fieldset className="br-activity-editor"><legend className="br-sr">Aktivitas {index + 1}</legend>
     <div className="br-activity-heading"><strong>Aktivitas {index + 1}</strong>{canRemove && <button className="br-icon-btn br-danger" type="button" onClick={remove} aria-label={'Hapus aktivitas ' + (index + 1)}><Trash2 size={15}/></button>}</div>
     <label className="br-field"><span>Aktivitas <em>*</em></span><input value={row.activity} onChange={e => update('activity', e.target.value)} maxLength={1000} placeholder="Pekerjaan yang dilakukan" /></label>
+    <div className="br-form-grid br-activity-times">
+      <label className="br-field"><span>Mulai Pengerjaan</span><input type="time" value={row.startTime} onChange={e => update('startTime', e.target.value)}/></label>
+      <label className="br-field"><span>Selesai Pengerjaan</span><input type="time" value={row.endTime} onChange={e => update('endTime', e.target.value)}/></label>
+      <label className="br-field"><span>Total Waktu Pengerjaan</span><output>{duration || '—'}</output></label>
+    </div>
+    {row.startTime && row.endTime && row.endTime < row.startTime && <p className="br-hint">Jam selesai dihitung pada hari berikutnya.</p>}
     <label className="br-field"><span>Hasil kerja <em>*</em></span><textarea rows={2} value={row.result} onChange={e => update('result', e.target.value)} maxLength={1000} placeholder="Hasil yang dicapai atau kondisi terakhir" /></label>
     <div className="br-form-grid"><label className="br-field"><span>Kendala</span><textarea rows={2} value={row.obstacle} onChange={e => update('obstacle', e.target.value)} maxLength={1000} placeholder="Jika ada"/></label>
       <label className="br-field"><span>Tindak lanjut</span><textarea rows={2} value={row.followUp} onChange={e => update('followUp', e.target.value)} maxLength={1000} placeholder="Langkah berikutnya"/></label></div>
@@ -75,6 +83,9 @@ function Editor({ initial, user, meta }) {
     const activities = rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, String(v ?? '').trim()])));
     if (submit && activities.some(row => !row.activity || !row.result)) {
       showError('Isi aktivitas dan hasil kerja pada setiap baris sebelum mengirim laporan.'); return;
+    }
+    if (submit && activities.some(row => Boolean(row.startTime) !== Boolean(row.endTime))) {
+      showError('Lengkapi jam mulai dan jam selesai pada aktivitas yang mencantumkan waktu pengerjaan.'); return;
     }
     lock.current = true; setBusy(submit ? 'submit' : 'save');
     let saved = record;

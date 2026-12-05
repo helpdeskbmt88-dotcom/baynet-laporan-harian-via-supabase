@@ -94,6 +94,8 @@
 .br-shift label:focus-within { outline: 2px solid #749df5; outline-offset: 1px; }
 .br-shift .br-chosen { color: var(--br-blue); background: #edf3ff; border-color: #a5bef1; }
 .br-activity-editor { display: grid; gap: 14px; min-width: 0; border: none; border-top: 1px solid var(--br-line); padding: 18px 0 3px; }
+.br-activity-times { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.br-activity-times output { display: block; min-height: 42px; padding: 10px 12px; border: 1px solid var(--br-line); border-radius: 7px; background: var(--night-raised, #eef1f5); color: var(--br-ink); font-size: 14px; line-height: 1.45; }
 .br-activity-heading strong,.br-activity-detail summary { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .br-index { display: inline-grid; flex: none; place-items: center; min-width: 25px; min-height: 25px; padding: 2px 5px; border-radius: 6px; color: var(--br-blue); background: #edf3ff; font-size: 12px; font-weight: 700; }
 .br-activity-detail + .br-activity-detail { border-top: 1px solid var(--br-line); padding-top: 15px; }
