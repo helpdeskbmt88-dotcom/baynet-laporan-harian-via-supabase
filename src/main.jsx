@@ -58,7 +58,7 @@ function App() {
   return <AuthContext.Provider value={{user,meta,login,logout}}>
     {!user ? <Login themeToggle={themeToggle}/> : <>
       <div inert={expired || undefined} aria-hidden={expired || undefined}><Routes>
-        <Route element={<Layout/>}>
+        <Route element={<Layout themeToggle={themeToggle}/>}>
           <Route path="ringkasan" element={<Summary/>}/>
           {user.role === 'director' ? <Route path="*" element={<Navigate to="/ringkasan" replace/>}/> : <>
           <Route index element={<Dashboard/>}/>

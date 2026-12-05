@@ -20,7 +20,7 @@ function JakartaTime() {
   useEffect(()=>{const timer = window.setInterval(()=>setNow(new Date()), 15000); return ()=>clearInterval(timer)}, [])
   return <span className="jakarta-time"><Clock3 size={14}/>{timeFormat.format(now)} WIB</span>
 }
-export default function Layout() {
+export default function Layout({ themeToggle }) {
   const { user, logout } = useAuth()
   const { pathname, search } = useLocation()
   const [open, setOpen] = useState(false)
@@ -76,7 +76,7 @@ export default function Layout() {
       </div>
     </aside>
     <div className="work-column">
-      <header className="app-header"><div className="work-breadcrumb"><button ref={menu} type="button" className="mobile-menu" aria-label="Buka menu" aria-expanded={open} aria-controls="main-navigation" onClick={()=>setOpen(true)}><Menu size={21}/></button><span>Ruang kerja</span><ChevronRight size={14}/><strong>{title}</strong></div><JakartaTime/></header>
+      <header className="app-header"><div className="work-breadcrumb"><button ref={menu} type="button" className="mobile-menu" aria-label="Buka menu" aria-expanded={open} aria-controls="main-navigation" onClick={()=>setOpen(true)}><Menu size={21}/></button><span>Ruang kerja</span><ChevronRight size={14}/><strong>{title}</strong></div><div className="header-actions"><JakartaTime/>{themeToggle}</div></header>
       <main id="main-content" className="work-main"><Outlet/></main>
     </div>
   </div>
