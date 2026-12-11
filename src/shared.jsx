@@ -14,7 +14,7 @@ export async function api(path, options = {}) {
       ...(body !== undefined && { body: JSON.stringify(body) }),
     })
   } catch {
-    throw new Error('Koneksi ke server terputus. Periksa apakah aplikasi lokal masih berjalan, lalu coba lagi.')
+    throw new Error('Koneksi ke server BAYNET terputus. Periksa koneksi lalu coba lagi.')
   }
   let data
   try { data = await response.json() } catch {
@@ -24,7 +24,9 @@ export async function api(path, options = {}) {
     if (response.status === 401 && path !== '/login' && path !== '/me') {
       window.dispatchEvent(new Event('baynet:expired'))
     }
-    throw Object.assign(new Error(data.error || 'Permintaan gagal diproses.'), { status: response.status, fields: data.fields })
+    const detail = data?.error
+    const message = typeof detail === 'string' ? detail : detail?.message
+    throw Object.assign(new Error(typeof message === 'string' && message.trim() ? message : `Layanan BAYNET gagal merespons (HTTP ${response.status}).`), { status: response.status, fields: data?.fields })
   }
   return data
 }

@@ -60,7 +60,11 @@ function App() {
       <div inert={expired || undefined} aria-hidden={expired || undefined}><Routes>
         <Route element={<Layout themeToggle={themeToggle}/>}>
           <Route path="ringkasan" element={<Summary/>}/>
-          {user.role === 'director' ? <Route path="*" element={<Navigate to="/ringkasan" replace/>}/> : <>
+          <Route path="ringkasan/mingguan" element={<Summary period="weekly"/>}/>
+          <Route path="ringkasan/bulanan" element={<Summary period="monthly"/>}/>
+          {user.role === 'director' ? <>
+            <Route path="*" element={<Navigate to="/ringkasan" replace/>}/>
+          </> : <>
           <Route index element={<Dashboard/>}/>
           <Route path="laporan" element={<ReportList/>}/>
           <Route path="laporan/baru" element={<ReportForm/>}/>

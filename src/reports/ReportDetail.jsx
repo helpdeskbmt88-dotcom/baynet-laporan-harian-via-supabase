@@ -1,23 +1,24 @@
-import React, { useState } from 'react';
-import { CalendarDays, Check, ChevronDown, ClipboardList, Clock3, Download, FileText, History, MessageSquareText, Paperclip, PencilLine, RotateCcw, Send, Trash2, UserRound } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CalendarDays, Check, ChevronDown, ClipboardList, Clock3, Download, Eye, FileText, History, MessageSquareText, Paperclip, PencilLine, RotateCcw, Send, Trash2, UserRound, X } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, useAuth } from '../shared.jsx';
 import { Back, details, errorMessage, fileSize, Loading, Notice, prettyDate, Status, statusLabel, timestamp, useRemote } from './common.jsx';
 import { formatActivityDuration } from './activity-time.js';
 
-function briefPoints(rows, select) {
-  const selected = [];
-  for (const row of rows) {
-    const point = select(row).trim().replace(/\s+/g, ' ');
-    if (!point || /^(?:[-—–.]|nihil|tidak ada|aman)\.?$/i.test(point) || selected.includes(point)) continue;
-    selected.push(point);
-  }
-  return selected.slice(0, 3).map(point => point.length > 150 ? point.slice(0, 147).replace(/\s+\S*$/, '') + '…' : point);
-}
 function ReportReview({ report, onDone }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [summary, setSummary] = useState({ loading: true });
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setSummary({ loading: true });
+    api('/reports/' + report.id + '/ai-summary', { method: 'POST' })
+      .then(result => { if (active) setSummary(result.version === report.version ? { points: result.points } : { error: 'Laporan berubah. Muat ulang halaman untuk melihat ringkasan terbaru.' }); })
+      .catch(err => { if (active) setSummary({ error: errorMessage(err) }); });
+    return () => { active = false; };
+  }, [report.id, report.version, retry]);
   async function decide(action) {
     if (action === 'revise' && !note.trim()) {
       setError('Tulis catatan agar pelapor tahu bagian yang perlu diperbaiki.');
@@ -31,12 +32,10 @@ function ReportReview({ report, onDone }) {
     finally { setBusy(false); }
   }
   return <section className="br-card br-panel">
-    <h2><ClipboardList size={19}/>Ringkasan untuk tinjauan</h2>
-    <div className="br-review-summary">{[
-      ['Hasil utama', briefPoints(report.activities, row => row.activity + ' — ' + row.result)],
-      ['Kendala', briefPoints(report.activities, row => row.obstacle || '')],
-      ['Tindak lanjut', briefPoints(report.activities, row => row.followUp || '')],
-    ].map(([label, points]) => <div key={label}><h3>{label}</h3>{points.length ? <ul>{points.map((point, index) => <li key={index}>{point}</li>)}</ul> : <p>Belum dicatat.</p>}</div>)}</div>
+    <h2><ClipboardList size={19}/>Ringkasan pekerjaan oleh AI</h2>
+    <div className="br-review-summary" aria-live="polite">
+      {summary.loading ? <p>Sedang membuat ringkasan AI...</p> : summary.error ? <Notice retry={() => setRetry(value => value + 1)}>{summary.error}</Notice> : summary.points?.length ? <ul>{summary.points.map((point, index) => <li key={index}>{point}</li>)}</ul> : <p>Tidak ada pekerjaan yang dapat dirangkum.</p>}
+    </div>
     <h2 className="br-review-action-title"><MessageSquareText size={18}/>Keputusan tinjauan</h2>
     <label className="br-field"><span>Catatan peninjau</span><textarea rows="3" maxLength={1000} value={note} onChange={e => setNote(e.target.value)} placeholder="Wajib diisi jika meminta revisi"/></label>
     {error && <Notice>{error}</Notice>}
@@ -72,7 +71,14 @@ export default function ReportDetail() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [preview, setPreview] = useState(null);
   const report = data?.report;
+  useEffect(() => {
+    if (!preview) return;
+    const close = event => { if (event.key === 'Escape') setPreview(null); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [preview]);
   async function commit(action) {
     setBusy(true); setMessage('');
     try {
@@ -94,7 +100,8 @@ export default function ReportDetail() {
         <div className="br-stack">
           {report.canReview && <ReportReview report={report} onDone={action => navigate('/laporan?review=1', { state: { notice: action === 'revise' ? 'Permintaan revisi telah dikirim kepada pelapor.' : 'Laporan telah disetujui.' } })}/>}
           <WorkEntries report={report}/>
-          {report.attachments.length > 0 && <section className="br-card br-panel"><h2><Paperclip size={18}/>Bukti terlampir</h2><div className="br-file-list">{report.attachments.map(file => <a key={file.id} href={'/api/attachments/' + file.id} download={file.name} className="br-file"><FileText size={18}/><span><strong>{file.name}</strong><small>{fileSize(file.size)}</small></span><Download size={15}/></a>)}</div></section>}
+          {report.attachments.length > 0 && <section className="br-card br-panel"><h2><Paperclip size={18}/>Bukti terlampir</h2><div className="br-file-list">{report.attachments.map(file => <div key={file.id} className="br-file"><FileText size={18}/><span><strong>{file.name}</strong><small>{fileSize(file.size)}</small></span><div className="br-file-actions">{['image/png', 'image/jpeg', 'image/webp'].includes(file.mime) && <button type="button" className="br-icon-btn" onClick={() => setPreview(file)} aria-label={'Lihat ' + file.name} title="Lihat gambar"><Eye size={17}/></button>}<a className="br-icon-btn" href={'/api/attachments/' + file.id} download={file.name} aria-label={'Unduh ' + file.name} title="Unduh"><Download size={15}/></a></div></div>)}</div></section>}
+          {preview && <div className="br-preview-backdrop" onClick={() => setPreview(null)}><div className="br-preview" role="dialog" aria-modal="true" aria-label={'Pratinjau ' + preview.name} onClick={e => e.stopPropagation()}><div className="br-preview-header"><strong>{preview.name}</strong><button type="button" className="br-icon-btn" autoFocus onClick={() => setPreview(null)} aria-label="Tutup pratinjau"><X size={20}/></button></div><img src={'/api/attachments/' + preview.id + '?preview=1'} alt={preview.name}/></div></div>}
           {report.canEdit && <section className="br-card br-panel"><h2><PencilLine size={18}/>Kelola laporan</h2>
             {report.status === 'revision' && [...report.history].reverse().find(e => e.note)?.note && <p className="br-revision-note"><strong>Catatan revisi</strong>{[...report.history].reverse().find(e => e.note)?.note}</p>}
             <div className="br-buttons"><Link className="br-btn br-secondary" to={'/laporan/' + report.id + '/edit'}><PencilLine size={15}/>Ubah laporan</Link>

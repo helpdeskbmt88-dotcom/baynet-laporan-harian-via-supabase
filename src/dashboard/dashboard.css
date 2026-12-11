@@ -27,6 +27,10 @@
 .bay-date-control { display: inline-flex; position: relative; color: var(--night-muted, #63718a); gap: 7px; font-size: 13px; line-height: 1.45; cursor: pointer; }
 .bay-date-control input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .bay-date-control:focus-within { outline: 2px solid #789dff; outline-offset: 2px; }
+.bay-period-control { display: inline-flex; align-items: center; gap: 8px; }
+.bay-period-control button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; color: var(--bay-ink); background: var(--night-surface, #fff); border: 1px solid var(--bay-line); border-radius: 7px; }
+.bay-period-control button:hover:not(:disabled) { color: var(--bay-blue); border-color: var(--bay-blue); }
+.bay-period-control button:disabled { opacity: .45; cursor: default; }
 .bay-hero { position: relative; overflow: hidden; isolation: isolate; background: radial-gradient(ellipse at 98% 130%,#3346cd,transparent 54%), linear-gradient(105deg,#152c89 0%,#1b42bc 53%,#365ee2 100%); color: white; border-radius: 13px; min-height: 173px; display: flex; align-items: center; }
 .bay-hero::before { content: ''; position: absolute; z-index: -1; inset: 0; background: radial-gradient(ellipse at 35% -110%,#5987ff88,transparent 67%), linear-gradient(127deg, transparent 54%,#819afe09 54%,#7596fb0f 65%,transparent 65%); }
 .bay-hero-copy { position: relative; padding: 24px 29px; width: 69%; z-index: 1; }

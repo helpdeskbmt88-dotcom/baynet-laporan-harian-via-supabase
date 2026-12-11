@@ -1,6 +1,5 @@
 import { db, transaction } from './db.js';
 import { attachmentDivisions, divisions, operational, regularDivisions, shifts, statuses, todayWIB } from './config.js';
-
 import { activityDuration, isActivityTime } from '../src/reports/activity-time.js';
 
 import { ApiError } from './errors.js';
@@ -8,6 +7,8 @@ export { ApiError };
 const fail = (status, message, fields) => { throw new ApiError(status, message, fields); };
 const now = () => new Date().toISOString();
 const selectReports = 'SELECT r.*, u.name AS "authorName", u.division, u.review_divisions AS "authorScope" FROM reports r JOIN users u ON r.author_id=u.id';
+const attachmentFields = 'a.id,a.name,a.mime,a.size FROM attachments a';
+const historyFields = 'h.status,u.name AS "by",h.note,h.at FROM history h JOIN users u ON h.actor_id=u.id';
 const raw = id => db.get(selectReports + ' WHERE r.id=?', id);
 const isOwner = (user, row) => row.author_id === user.id;
 const editable = (user, row) => isOwner(user, row) && ['draft','revision'].includes(row.status);
@@ -44,12 +45,11 @@ function checkVersion(row, version) {
   if (row.version !== version) fail(409, 'Laporan telah berubah. Buka kembali laporan terbaru sebelum melanjutkan.');
 }
 
-async function present(user, row) {
+function present(user, row, attachments, history) {
   return {
     id: row.id, authorId: row.author_id, authorName: row.authorName, division: row.division,
     date: row.date, shift: row.shift, status: row.status, activities: JSON.parse(row.activities),
-    attachments: await db.all('SELECT id,name,mime,size FROM attachments WHERE report_id=? ORDER BY id', row.id),
-    history: await db.all('SELECT h.status,u.name AS "by",h.note,h.at FROM history h JOIN users u ON h.actor_id=u.id WHERE h.report_id=? ORDER BY h.id', row.id),
+    attachments, history,
     createdAt: row.created_at, updatedAt: row.updated_at, version: row.version,
     canEdit: editable(user, row), canReview: reviewable(user, row), canDelete: isOwner(user, row) && row.status === 'draft',
   };
@@ -63,6 +63,16 @@ function validDate(value) {
 async function filteredRows(filters) {
   const where = [];
   const args = [];
+  const { from, to } = filters;
+  if ((from && to && from > to) || (filters.date && (from || to))) {
+    fail(400, 'Rentang tanggal laporan tidak valid.');
+  }
+  for (const [value, clause] of [[from, 'r.date>=?'], [to, 'r.date<=?']]) {
+    if (value === undefined || value === '') continue;
+    if (!validDate(value)) fail(400, 'Rentang tanggal laporan tidak valid.');
+    where.push(clause);
+    args.push(value);
+  }
   for (const key of ['date','division','shift','status']) {
     const value = filters[key];
     if (value === undefined || value === '') continue;
@@ -76,9 +86,31 @@ async function filteredRows(filters) {
 }
 export async function listReports(user, filters) {
   const rows = (await filteredRows(filters)).filter(row => visible(user, row) && (filters.mine !== '1' || isOwner(user,row)));
-  return Promise.all(rows.map(row => present(user, row)));
+  const reports = [];
+  // Bound the number of parameters and avoid queuing two queries per report.
+  const batchSize = 1000;
+  for (let offset = 0; offset < rows.length; offset += batchSize) {
+    const batch = rows.slice(offset, offset + batchSize);
+    const ids = batch.map(row => row.id);
+    const placeholders = ids.map(() => '?').join(',');
+    const attachmentRows = await db.all(`SELECT a.report_id,${attachmentFields} WHERE a.report_id IN (${placeholders}) ORDER BY a.id`, ...ids);
+    const historyRows = await db.all(`SELECT h.report_id,${historyFields} WHERE h.report_id IN (${placeholders}) ORDER BY h.id`, ...ids);
+    const attachmentsByReport = Map.groupBy(attachmentRows, row => row.report_id);
+    const historyByReport = Map.groupBy(historyRows, row => row.report_id);
+    for (const row of batch) {
+      const attachments = (attachmentsByReport.get(row.id) ?? []).map(({ report_id, ...attachment }) => attachment);
+      const history = (historyByReport.get(row.id) ?? []).map(({ report_id, ...event }) => event);
+      reports.push(present(user, row, attachments, history));
+    }
+  }
+  return reports;
 }
-export async function getReport(user, id) { return present(user, await requireRow(user, id)); }
+async function presentDetail(user, row) {
+  const attachments = await db.all(`SELECT ${attachmentFields} WHERE a.report_id=? ORDER BY a.id`, row.id);
+  const history = await db.all(`SELECT ${historyFields} WHERE h.report_id=? ORDER BY h.id`, row.id);
+  return present(user, row, attachments, history);
+}
+export async function getReport(user, id) { return presentDetail(user, await requireRow(user, id)); }
 
 function readText(value, max, label) {
   if (value == null) return '';
@@ -161,7 +193,7 @@ export async function reviewReport(user, id, input) {
     const status = input.action === 'revise' ? 'revision' : user.role === 'manager' ? 'approved' : 'supervisor_approved';
     await setStatus(id,status,user.id,note);
     // The reviewer may lose queue visibility after returning a report to its author.
-    return present(user,await raw(id));
+    return presentDetail(user,await raw(id));
   });
 }
 
@@ -212,14 +244,17 @@ function addPoint(points,text) {
   if (!points.includes(brief) && points.length < 5) points.push(brief);
 }
 export async function summary(user, filters) {
-  const date = filters.date || todayWIB();
+  const { date, from, to, shift } = filters;
+  const ranged = from !== undefined || to !== undefined;
+  if (ranged && (date || !validDate(from) || !validDate(to))) fail(400, 'Rentang tanggal laporan tidak valid.');
+  const period = ranged ? { from, to } : { date: date || todayWIB() };
   const director = user.role === 'director';
   const groups = (director ? ['Manajer','Supervisor'] : operational).map(division => ({
     division, count:0, points:[], obstacles:[], followUps:[], counts:zeroCounts(),
     restricted: user.role === 'staff' ? user.division !== division : !director && !designated(user,division),
   }));
   const totals = { reports:0,...zeroCounts() };
-  for (const row of await filteredRows({date,shift:filters.shift})) {
+  for (const row of await filteredRows({ ...period, shift })) {
     const group = groups.find(g => g.division === row.division);
     if (!group || row.status === 'draft') continue;
     if (director && !['submitted','approved'].includes(row.status)) continue;
@@ -236,5 +271,5 @@ export async function summary(user, filters) {
       addPoint(group.followUps,a.followUp);
     }
   }
-  return { date, divisions:groups, totals };
+  return { ...period, divisions:groups, totals };
 }

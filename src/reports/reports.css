@@ -169,3 +169,10 @@
   .br-buttons { gap: 7px; }
 }
 @media (prefers-reduced-motion: reduce) { .br-spin { animation: none; } }
+
+.br-file-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.br-file-actions .br-icon-btn { color: inherit; }
+.br-preview-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .75); }
+.br-preview { display: flex; flex-direction: column; width: min(100%, 1000px); max-height: 90vh; padding: 14px; border-radius: 12px; background: var(--night-card, #1a2636); color: var(--br-ink); }
+.br-preview-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 10px; overflow-wrap: anywhere; }
+.br-preview img { display: block; max-width: 100%; min-height: 0; max-height: calc(90vh - 75px); object-fit: contain; align-self: center; }

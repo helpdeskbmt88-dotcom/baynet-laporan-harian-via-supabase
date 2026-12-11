@@ -11,12 +11,15 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DB_POR
 
 const configuredHost = process.env.DB_HOST;
 const host = !configuredHost || configuredHost.toLowerCase() === 'localhost' ? '127.0.0.1' : configuredHost;
+const publicKeyFile = process.env.DB_SERVER_PUBLIC_KEY_FILE;
+const serverPublicKey = publicKeyFile ? await readFile(publicKeyFile, 'utf8') : undefined;
 const pool = mysql.createPool({
   host,
   port,
   database: process.env.DB_NAME,
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
+  serverPublicKey,
   charset: 'utf8mb4',
   connectionLimit: 4,
 });

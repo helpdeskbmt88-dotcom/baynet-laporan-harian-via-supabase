@@ -1,8 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import pg from 'pg';
 
 const url = new URL(process.env.SUPABASE_DB_URL);
+const asset = name => process.env.LAMBDA_TASK_ROOT
+  ? path.join(process.env.LAMBDA_TASK_ROOT, 'server', name)
+  : new URL(name, import.meta.url);
 const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 // node-postgres parses sslmode after explicit options. Keep TLS policy here.
 url.searchParams.delete('sslmode');
@@ -10,7 +14,7 @@ const pool = new pg.Pool({
   connectionString: url.href,
   ssl: loopback && !process.env.VERCEL ? false : {
     rejectUnauthorized: true,
-    ca: await readFile(new URL('./supabase-ca.crt', import.meta.url), 'utf8'),
+    ca: await readFile(asset('supabase-ca.crt'), 'utf8'),
   },
   max: 1,
   connectionTimeoutMillis: 10000,
@@ -61,7 +65,7 @@ export const db = {
 
 const schemaExists = "SELECT to_regclass('baynet.settings') IS NOT NULL AS ready";
 if (!(await pool.query(schemaExists)).rows[0].ready) {
-  const ddl = await readFile(new URL('./postgres-schema.sql', import.meta.url), 'utf8');
+  const ddl = await readFile(asset('postgres-schema.sql'), 'utf8');
   await transaction(async () => {
     const client = transactions.getStore();
     if (!(await client.query(schemaExists)).rows[0].ready) await client.query(ddl);

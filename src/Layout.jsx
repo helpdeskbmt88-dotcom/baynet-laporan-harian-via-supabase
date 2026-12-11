@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChartNoAxesCombined, ChevronRight, ClipboardCheck, Clock3, Files, LayoutDashboard, LogOut, Menu, NotebookPen, PanelLeftClose } from 'lucide-react'
+import { CalendarDays, CalendarRange, ChartNoAxesCombined, ChevronRight, ClipboardCheck, Clock3, Files, LayoutDashboard, LogOut, Menu, NotebookPen, PanelLeftClose } from 'lucide-react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from './shared.jsx'
 
@@ -7,7 +7,9 @@ const sections = [
   { label: 'Ruang kerja', links: [
     { to: '/', title: 'Dasbor harian', icon: LayoutDashboard },
     { to: '/laporan', title: 'Daftar laporan', icon: Files },
-    { to: '/ringkasan', title: 'Ringkasan harian', icon: ChartNoAxesCombined },
+    { to: '/ringkasan', title: 'Ringkasan harian', icon: ChartNoAxesCombined, summary: true },
+    { to: '/ringkasan/mingguan', title: 'Ringkasan mingguan', icon: CalendarRange, summary: true },
+    { to: '/ringkasan/bulanan', title: 'Ringkasan bulanan', icon: CalendarDays, summary: true },
   ] },
   { label: 'Aktivitas saya', links: [
     { to: '/laporan?mine=1&status=draft', title: 'Draf saya', icon: NotebookPen },
@@ -66,7 +68,7 @@ export default function Layout({ themeToggle }) {
     {open && <button className="side-scrim" onClick={()=>{setOpen(false);menu.current?.focus()}} aria-label="Tutup navigasi" tabIndex={-1}/>}
     <aside className="sidebar" id="main-navigation" ref={side} aria-label="Menu ruang kerja">
       <div className="side-brand"><Link to="/" aria-label="BAYNET, dasbor"><img src="/baynet-logo.png" width="146" height="42" alt="BAYNET"/></Link><button ref={mobileClose} className="mobile-close" onClick={()=>{setOpen(false);menu.current?.focus()}} aria-label="Tutup menu"><PanelLeftClose size={21}/></button></div>
-      <nav className="app-navigation">{(user.role === 'director' ? [{ ...sections[0], links:sections[0].links.filter(item => item.to === '/ringkasan') }] : sections).map(group=><div className="nav-section" key={group.label}>
+      <nav className="app-navigation">{(user.role === 'director' ? [{label:'Ruang kerja',links:sections[0].links.filter(item => item.summary)}] : sections).map(group=><div className="nav-section" key={group.label}>
         <h2>{group.label}</h2>
         {group.links.filter(item=>!item.reviewer || user.role !== 'staff').map(({to,title:label,icon:Icon})=><Link key={to} to={to} onClick={()=>setOpen(false)} aria-current={active === to ? 'page' : undefined} className={active === to ? 'selected' : ''}><Icon size={18}/><span>{label}</span>{active === to && <ChevronRight className="active-arrow" size={14}/>}</Link>)}
       </div>)}</nav>

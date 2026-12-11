@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -8,9 +8,10 @@ import { approvalFromEmail, mailEnv, mailFixture } from './test-mail.js';
 
 test('Alur HTTP lokal dari draf dan bukti hingga ringkasan Manajer', { timeout: 60000 }, async t => {
   const demoPassword = randomUUID();
+  const n8nKey = randomBytes(32).toString('hex');
   const child = spawn(process.execPath,[...mailFixture, fileURLToPath(new URL('./index.js',import.meta.url))],{
     windowsHide:true, stdio:['ignore','pipe','pipe','ipc'],
-    env:{...process.env,...mailEnv,SUPABASE_DB_URL:'',VERCEL:'',BAYNET_DB:':memory:',BAYNET_DEMO:'1',BAYNET_DEMO_PASSWORD:demoPassword,NODE_ENV:'test',HOST:'127.0.0.1',PORT:'0',BAYNET_SECURE_COOKIE:'0'},
+    env:{...process.env,...mailEnv,SUPABASE_DB_URL:'',VERCEL:'',BAYNET_DB:':memory:',BAYNET_DEMO:'1',BAYNET_DEMO_PASSWORD:demoPassword,NODE_ENV:'test',HOST:'127.0.0.1',PORT:'0',BAYNET_SECURE_COOKIE:'0',BAYNET_N8N_API_KEY:n8nKey,BAYNET_N8N_DIVISIONS:'Helpdesk, NOC'},
   });
   const sent = [];
   child.on('message', email => sent.push(email));
@@ -116,6 +117,85 @@ test('Alur HTTP lokal dari draf dan bukti hingga ringkasan Manajer', { timeout: 
   assert.equal(brief.divisions.length,8);
   assert.equal(brief.totals.approved,1);
   assert.deepEqual(brief.divisions.find(g => g.division === 'Helpdesk').followUps,['Hubungi pelanggan.']);
+  await t.test('Ringkasan dan daftar laporan memakai batas periode yang sama', async () => {
+    for (const [date, shift] of [['2025-03-09','Siang'], ['2025-03-10','Siang'], ['2025-03-16','Pagi'], ['2025-03-17','Siang'], ['2025-03-31','Siang'], ['2025-04-01','Siang']]) {
+      const created = await request('/reports','POST',staff,{...form,date,shift});
+      assert.equal(created.status,201);
+      const {report} = await created.json();
+      assert.equal((await request('/reports/' + report.id + '/submit','POST',staff,{version:report.version})).status,200);
+    }
+    const week = 'from=2025-03-10&to=2025-03-16';
+    const month = 'from=2025-03-01&to=2025-03-31';
+    for (const [period, dates] of [[week,['2025-03-10','2025-03-12','2025-03-16']], [month,['2025-03-09','2025-03-10','2025-03-12','2025-03-16','2025-03-17','2025-03-31']]]) {
+      const brief = await (await request('/summary?' + period,'GET',staff)).json();
+      assert.equal(brief.totals.reports,dates.length);
+      const {reports} = await (await request('/reports?' + period + '&division=Helpdesk','GET',staff)).json();
+      assert.deepEqual(reports.map(report => report.date).sort(),dates);
+    }
+    const afternoon = await (await request('/summary?' + week + '&shift=Siang','GET',staff)).json();
+    assert.equal(afternoon.totals.reports,2);
+    const reviewed = await (await request('/summary?' + month,'GET',manager)).json();
+    assert.equal(reviewed.totals.reports,1);
+    for (const endpoint of ['/summary','/reports']) {
+      assert.equal((await request(endpoint + '?from=2025-03-16&to=2025-03-10','GET',staff)).status,400);
+      assert.equal((await request(endpoint + '?from=2025-02-30&to=2025-03-10','GET',staff)).status,400);
+    }
+  });
+  await t.test('n8n hanya membaca laporan yang disetujui final dari divisi yang diizinkan', async () => {
+    const endpoint = '/api/integrations/n8n/reports';
+    const call = (path = endpoint, options = {}) => fetch(url + path, {
+      ...options, headers: {'X-Baynet-Api-Key':n8nKey, ...options.headers},
+    });
+    assert.equal((await fetch(url + endpoint, {headers:{Cookie:manager}})).status,401);
+    assert.equal((await call(endpoint, {headers:{'X-Baynet-Api-Key':randomBytes(32).toString('hex')}})).status,401);
+    assert.equal((await call(endpoint, {method:'POST'})).status,405);
+    assert.equal((await call('/api/reports')).status,401);
+    assert.equal((await call('/api/summary')).status,401);
+
+    const excludedAuthor = await login('teknisi');
+    const excluded = await (await request('/reports','POST',excludedAuthor,form)).json();
+    const excludedPath = '/reports/' + excluded.report.id;
+    const submitted = await (await request(excludedPath + '/submit','POST',excludedAuthor,{version:excluded.report.version})).json();
+    const reviewed = await (await request(excludedPath + '/review','POST',sup,{action:'approve',version:submitted.report.version})).json();
+    assert.equal((await request(excludedPath + '/review','POST',manager,{action:'approve',version:reviewed.report.version})).status,200);
+
+    const draft = await request('/reports','POST',staff,{...form,date:'2025-03-13'});
+    assert.equal(draft.status,201);
+    const {report:draftReport} = await draft.json();
+    assert.deepEqual(await (await call(endpoint + '?date=2025-03-13')).json(),{reports:[]});
+    const pending = await request('/reports/' + draftReport.id + '/submit','POST',staff,{version:draftReport.version});
+    assert.equal(pending.status,200);
+    const result = await call(endpoint + '?from=2025-03-12&to=2025-03-13&shift=Siang');
+    assert.equal(result.status,200);
+    assert.equal(result.headers.get('cache-control'),'no-store');
+    const {reports} = await result.json();
+    assert.deepEqual(reports.map(item => item.id),[report.id]);
+    assert.deepEqual(reports[0].activities,report.activities);
+    assert.equal(reports[0].status,'approved');
+    assert.deepEqual(await (await call(endpoint + '?division=Teknisi')).json(),{reports:[]});
+    assert.equal((await call(endpoint + '?status=submitted')).status,400);
+    assert.equal((await call(endpoint + '?date=2025-02-30')).status,400);
+  });
   await request('/logout','POST',staff);
   assert.equal((await request('/me','GET',staff)).status,401);
+  await t.test('Header keamanan dan pembatasan percobaan login aktif', async () => {
+    const page = await fetch(url + '/');
+    assert.equal(page.headers.get('x-powered-by'), null);
+    assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(page.headers.get('x-frame-options'), 'DENY');
+    assert.equal(page.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.match(page.headers.get('permissions-policy'), /camera=\(\)/);
+    assert.equal(page.headers.get('cross-origin-opener-policy'), 'same-origin');
+    assert.equal(page.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.equal(page.headers.get('x-permitted-cross-domain-policies'), 'none');
+    assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    for (let i = 0; i < 15; i++) {
+      assert.equal((await request('/login','POST','',{username:'helpdesk',password:'salah-sekali'})).status,401);
+    }
+    assert.equal((await request('/login','POST','',{username:'helpdesk',password:'salah-sekali'})).status,429);
+    for (let i = 0; i < 20; i++) {
+      assert.equal((await fetch(url + '/api/integrations/n8n/reports', {headers:{'X-Baynet-Api-Key':'0'.repeat(64)}})).status,401);
+    }
+    assert.equal((await fetch(url + '/api/integrations/n8n/reports', {headers:{'X-Baynet-Api-Key':'0'.repeat(64)}})).status,429);
+  });
 });

@@ -5,6 +5,7 @@ import { useAuth } from '../shared.jsx';
 import { divisions, Loading, Notice, prettyDate, Status, statuses, useRemote } from './common.jsx';
 
 const filterLabels = { submitted: 'Dikirim', supervisor_approved: 'Disetujui Supervisor' };
+const filterKeys = ['date', 'from', 'to', 'shift', 'division', 'status'];
 
 export default function ReportList() {
   const { user } = useAuth();
@@ -14,11 +15,12 @@ export default function ReportList() {
   const mine = selected('mine') === '1';
   const review = selected('review') === '1';
   const isDrafts = mine && selected('status') === 'draft';
-  const hasFilters = ['date', 'shift', 'division', 'status'].some(k => selected(k));
+  const hasFilters = filterKeys.some(key => selected(key));
+  const hasRange = Boolean(selected('from') || selected('to'));
   const [showFilters, setShowFilters] = useState(hasFilters);
   const [query, setQuery] = useState('');
   const apiParams = new URLSearchParams();
-  for (const key of ['date', 'shift', 'division', 'status', 'mine']) {
+  for (const key of [...filterKeys, 'mine']) {
     if (selected(key)) apiParams.set(key, selected(key));
   }
   const { data, loading, error, refresh } = useRemote('/reports?' + apiParams, user?.id);
@@ -35,7 +37,7 @@ export default function ReportList() {
     }
     setParams(next);
   }
-  const reset = () => { setQuery(''); change({ date: '', shift: '', division: '', status: isDrafts ? 'draft' : '' }); };
+  const reset = () => { setQuery(''); change({ date: '', from: '', to: '', shift: '', division: '', status: isDrafts ? 'draft' : '' }); };
   const title = isDrafts ? 'Draf saya' : review ? 'Tinjauan laporan' : mine ? 'Laporan saya' : 'Daftar laporan';
   const subtitle = isDrafts ? 'Lanjutkan laporan yang masih Anda susun.' : review ? 'Periksa laporan yang menunggu keputusan Anda.' : 'Telusuri aktivitas, hasil kerja, dan status laporan harian.';
   return <div className="br-page">
@@ -46,12 +48,15 @@ export default function ReportList() {
         <button className={'br-btn br-secondary' + (showFilters ? ' br-selected' : '')} type="button" aria-expanded={showFilters} onClick={() => setShowFilters(v => !v)}><ListFilter size={16}/>Filter{hasFilters && <i className="br-filter-dot"/>}</button>
       </div>
       {showFilters && <div className="br-filters">
-        <label>Tanggal<input type="date" value={selected('date')} onChange={e => change({ date: e.target.value })}/></label>
+        {hasRange ? <>
+          <label>Dari tanggal<input type="date" value={selected('from')} max={selected('to') || undefined} onChange={e => change({ date: '', from: e.target.value })}/></label>
+          <label>Sampai tanggal<input type="date" value={selected('to')} min={selected('from') || undefined} onChange={e => change({ date: '', to: e.target.value })}/></label>
+        </> : <label>Tanggal<input type="date" value={selected('date')} onChange={e => change({ date: e.target.value })}/></label>}
         <label>Shift<select value={selected('shift')} onChange={e => change({ shift: e.target.value })}><option value="">Semua shift</option><option>Pagi</option><option>Siang</option></select></label>
         <label>Divisi<select value={selected('division')} onChange={e => change({ division: e.target.value })}><option value="">Semua divisi</option>{divisions.map(name => <option key={name}>{name}</option>)}</select></label>
         {!isDrafts && <label>Status<select value={selected('status')} onChange={e => change({ status: e.target.value })}><option value="">Semua status</option>{Object.entries(statuses).map(([value, info]) => <option key={value} value={value}>{filterLabels[value] || info.label}</option>)}</select></label>}
       </div>}
-      <div className="br-list-meta"><strong>{loading ? 'Daftar laporan' : reports.length + ' laporan'}</strong>{(query || (hasFilters && !isDrafts) || (isDrafts && ['date','division','shift'].some(k => selected(k)))) && <button className="br-text-btn" type="button" onClick={reset}><X size={13}/> Hapus filter</button>}</div>
+      <div className="br-list-meta"><strong>{loading ? 'Daftar laporan' : reports.length + ' laporan'}</strong>{(query || filterKeys.some(key => selected(key) && (!isDrafts || key !== 'status'))) && <button className="br-text-btn" type="button" onClick={reset}><X size={13}/> Hapus filter</button>}</div>
       {loading ? <Loading/> : error ? <Notice retry={refresh}>{error}</Notice> : reports.length === 0 ? <div className="br-empty"><span><Files size={26}/></span><h3>{review ? 'Tidak ada laporan untuk ditinjau' : 'Belum ada laporan'}</h3><p>{query || hasFilters ? 'Coba ubah filter atau kata pencarian.' : review ? 'Laporan akan muncul setelah siap untuk Anda periksa.' : 'Laporan yang dapat Anda akses akan muncul di sini.'}</p>{!review && !query && !hasFilters && <Link className="br-text-btn" to="/laporan/baru">Buat laporan pertama <ArrowRight size={14}/></Link>}</div>
       : <div className="br-report-rows">
         <div className="br-report-row br-table-head" aria-hidden="true"><span>Laporan</span><span>Divisi</span><span>Tanggal &amp; shift</span><span>Status</span><span/></div>

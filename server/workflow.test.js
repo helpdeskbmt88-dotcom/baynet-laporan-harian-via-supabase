@@ -8,7 +8,8 @@ process.env.BAYNET_DEMO_PASSWORD = demoPassword;
 delete process.env.SUPABASE_DB_URL;
 delete process.env.VERCEL;
 const { seedDemo } = await import('./seed.js');
-const { addUser, authenticate, makeSession, closeSession, sessionUser } = await import('./accounts.js');
+const { db } = await import('./db.js');
+const { addUser, approveLeadership, authenticate, makeSession, closeSession, sessionUser } = await import('./accounts.js');
 const { saveReport, getReport, listReports, summary, submitReport, reviewReport, deleteReport, attachment, addAttachment } = await import('./reports.js');
 await seedDemo();
 const login = async username => await authenticate(username,demoPassword);
@@ -20,6 +21,22 @@ const date = '2025-04-02';
 const activity = {activity:'Penanganan tiket',result:'Tiket terselesaikan',obstacle:'Menunggu konfirmasi',followUp:'Hubungi pelanggan',detail:'HD-123'};
 const form = {date,shift:'Pagi',activities:[activity]};
 const isError = status => error => error.status === status;
+
+test('Persetujuan mengaktifkan akun pimpinan dengan peran dan cakupan yang tepat', async () => {
+  for (const [division, username, role, reviewDivisions] of [
+    ['Direktur','calon-direktur','director',[]],
+    ['Supervisor','calon-supervisor','supervisor',['Helpdesk']],
+  ]) {
+    await addUser({username,name:'Penguji',division,role:'pending',password:demoPassword});
+    await assert.rejects(authenticate(username,demoPassword),isError(403));
+    await approveLeadership(username,reviewDivisions);
+    const user = await authenticate(username,demoPassword);
+    assert.equal(user.role,role);
+    assert.deepEqual(user.reviewDivisions,reviewDivisions);
+    await assert.rejects(approveLeadership(username,reviewDivisions),isError(404));
+  }
+});
+
 
 test('Sesi tersimpan dan dapat diakhiri', async () => {
   assert.equal(await authenticate('helpdesk',randomUUID()),null);
@@ -52,6 +69,28 @@ test('Jam pengerjaan tersimpan per aktivitas dan durasi dihitung oleh server', a
   report = await saveReport(agent, report.id, { ...timed, version: report.version });
   report = await submitReport(agent, report.id, report.version);
   assert.equal(report.activities[0].durationMinutes, 90);
+  assert.equal((await getReport(supervisor, report.id)).activities[0].durationMinutes, 90);
+});
+test('Jam pengerjaan khusus Helpdesk saat menyimpan, membaca, dan mengirim laporan', async () => {
+  const reportDate = '2025-04-09';
+  for (const username of ['gudang', 'customer-service']) {
+    const user = await login(username);
+    const draft = await saveReport(user, null, { ...form, date: reportDate, division: 'Helpdesk',
+      activities: [{ ...activity, startTime: '08:00', endTime: '09:00', durationMinutes: 60 }],
+    });
+    const stored = await db.get('SELECT activities FROM reports WHERE id=?', draft.id);
+    assert.deepEqual(JSON.parse(stored.activities), [activity]);
+
+    // Draf yang dibuat sebelum pembatasan divisi dapat berisi jam mulai saja.
+    const legacy = [{ ...activity, startTime: '08:00' }];
+    await db.run('UPDATE reports SET activities=? WHERE id=?', JSON.stringify(legacy), draft.id);
+    assert.deepEqual((await getReport(user, draft.id)).activities, [activity]);
+    assert.deepEqual((await listReports(user, { date: reportDate }))[0].activities, [activity]);
+    const submitted = await submitReport(user, draft.id, draft.version);
+    assert.equal(submitted.status, 'submitted');
+    assert.deepEqual(submitted.activities, [activity]);
+    assert.deepEqual(JSON.parse((await db.get('SELECT activities FROM reports WHERE id=?', draft.id)).activities), legacy);
+  }
 });
 test('Draf, bukti, revisi, dua tingkat persetujuan, dan ringkasan per shift', async () => {
   let report = await saveReport(agent,null,{...form,activities:[]});
@@ -107,6 +146,27 @@ test('Rincian keuangan tersedia hanya bagi peninjau yang ditunjuk', async () => 
   assert.equal((await summary(finManager,{date})).divisions.find(g=>g.division==='Finance').points.length,1);
   assert.equal((await reviewReport(finManager,report.id,{action:'approve',version:report.version})).status,'approved');
 });
+
+test('Daftar Supervisor memuat lampiran dan riwayat tanpa kueri terpisah per laporan', async t => {
+  const listDate = '2025-04-07';
+  const ids = [];
+  for (const shift of ['Pagi','Siang']) {
+    let report = await saveReport(agent,null,{...form,date:listDate,shift});
+    if (shift === 'Pagi') {
+      const data = Buffer.from('%PDF-1.4\n%%EOF').toString('base64');
+      report = await addAttachment(agent,report.id,{name:'Bukti.pdf',mime:'application/pdf',data});
+    }
+    ids.unshift((await submitReport(agent,report.id,report.version)).id);
+  }
+  await saveReport(await login('noc'),null,{...form,date:listDate});
+  const details = await Promise.all(ids.map(id => getReport(supervisor,id)));
+  const select = t.mock.method(db,'all');
+
+  const listed = await listReports(supervisor,{date:listDate});
+  assert.deepEqual(listed,JSON.parse(JSON.stringify(details)));
+  assert.equal(select.mock.callCount(),3);
+});
+
 test('Laporan pribadi Supervisor diteruskan ke Manajer dan laporan Manajer langsung tercatat', async () => {
   let report = await saveReport(supervisor,null,form);
   report = await submitReport(supervisor,report.id,report.version);
@@ -116,6 +176,12 @@ test('Laporan pribadi Supervisor diteruskan ke Manajer dan laporan Manajer langs
   let own = await saveReport(manager,null,form);
   assert.equal((await submitReport(manager,own.id,own.version)).status,'approved');
   assert.equal((await summary(manager,{date})).divisions.length,8);
+  await addUser({username:'direktur',name:'Direktur',division:'Direktur',password:demoPassword});
+  const director = await login('direktur');
+  const result = await summary(director,{date,shift:'Pagi'});
+  assert.deepEqual(result.divisions.map(g => [g.division,g.count]),[['Manajer',1],['Supervisor',1]]);
+  assert.ok(result.divisions.every(g => g.points.length === 1));
+  assert.equal((await summary(director,{date,shift:'Siang'})).totals.reports,0);
 });
 
 test('Hak meninjau tidak melewati dua tingkat persetujuan untuk laporan divisi operasional', async () => {

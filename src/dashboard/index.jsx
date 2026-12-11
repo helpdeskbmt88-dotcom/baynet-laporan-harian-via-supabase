@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowDownRight, ArrowRight, ArrowUpRight, Banknote, Boxes, CalendarDays,
-  ChartNoAxesCombined, CheckCheck, CheckCircle2, ChevronDown, ChevronRight, CircleAlert,
+  ChartNoAxesCombined, CheckCheck, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
   ClipboardCheck, ClipboardList, Clock3, FilePenLine, FileText, Headphones, Layers3,
   ListChecks, LoaderCircle, LockKeyhole, MessageCircle, Monitor, Network, Plus, RadioTower,
   RefreshCw, ShieldCheck, SlidersHorizontal, SprayCan, Sun, Wrench,
@@ -32,17 +32,52 @@ const inJakarta = new Intl.DateTimeFormat('sv-SE', {
 const longDate = new Intl.DateTimeFormat('id-ID', {
   weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
 });
+const rangeDate = new Intl.DateTimeFormat('id-ID', {
+  year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+});
+const monthDate = new Intl.DateTimeFormat('id-ID', { year: 'numeric', month: 'long', timeZone: 'UTC' });
+const summaryTitles = { daily: 'Ringkasan harian', weekly: 'Ringkasan mingguan', monthly: 'Ringkasan bulanan' };
+const calendarDate = value => new Date(value + 'T12:00:00Z');
+const isoDate = date => date.toISOString().split('T')[0];
+function addDays(date, days) {
+  const result = new Date(date);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result;
+}
 function validDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
-  const time = new Date(value + 'T12:00:00Z');
-  return Number.isFinite(time.getTime()) && time.toISOString().startsWith(value);
+  const time = calendarDate(value);
+  return Number.isFinite(time.getTime()) && isoDate(time) === value;
 }
-function useFilters() {
+function getPeriod(date, period) {
+  const anchor = calendarDate(date);
+  if (period === 'daily') return { label: longDate.format(anchor), dates: { date } };
+  const start = new Date(anchor);
+  const end = new Date(anchor);
+  if (period === 'weekly') {
+    const daysSinceMonday = (anchor.getUTCDay() + 6) % 7;
+    start.setUTCDate(anchor.getUTCDate() - daysSinceMonday);
+    end.setUTCDate(anchor.getUTCDate() + 6 - daysSinceMonday);
+  } else {
+    start.setUTCDate(1);
+    end.setUTCMonth(anchor.getUTCMonth() + 1, 0);
+  }
+  const from = validDate(isoDate(start)) ? isoDate(start) : '0000-01-01';
+  const to = validDate(isoDate(end)) ? isoDate(end) : '9999-12-31';
+  return {
+    dates: { from, to },
+    label: period === 'weekly' ? rangeDate.formatRange(calendarDate(from), calendarDate(to)) : monthDate.format(anchor),
+    previous: isoDate(addDays(start, -1)),
+    next: isoDate(addDays(end, 1)),
+  };
+}
+function useFilters(period = 'daily') {
   const [params, setParams] = useSearchParams();
   const today = inJakarta.format(new Date());
   const date = validDate(params.get('date')) ? params.get('date') : today;
   const shift = ['Pagi', 'Siang'].includes(params.get('shift')) ? params.get('shift') : '';
-  const query = new URLSearchParams({ date });
+  const { dates, label, previous, next } = getPeriod(date, period);
+  const query = new URLSearchParams(dates);
   if (shift) query.set('shift', shift);
   function change(name, value) {
     const next = new URLSearchParams(params);
@@ -50,9 +85,9 @@ function useFilters() {
     else next.delete(name);
     setParams(next, { replace: true });
   }
-  return { date, shift, query: query.toString(), change };
+  return { date, shift, period, label, previous, next, query: query.toString(), change };
 }
-function useDayData(query, includeReports) {
+function useReportData(query, includeReports) {
   const [state, setState] = useState({ key: '', data: null, error: '' });
   const [retry, setRetry] = useState(0);
   const { user } = useAuth();
@@ -79,15 +114,22 @@ function useDayData(query, includeReports) {
     retry: () => setRetry((value) => value + 1),
   };
 }
-function DateControl({ date, change }) {
-  return <label className="bay-date-control">
+function DateControl({ date, change, period, label, previous, next }) {
+  const periodName = period === 'weekly' ? 'minggu' : 'bulan';
+  const picker = <label className="bay-date-control">
     <CalendarDays size={15} />
-    <span>{longDate.format(new Date(date + 'T12:00:00Z'))}</span>
+    <span>{label}</span>
     <ChevronDown size={13} />
-    <input type="date" value={date} aria-label="Pilih tanggal laporan"
+    <input type="date" value={date} aria-label={period === 'daily' ? 'Pilih tanggal laporan' : `Pilih tanggal dalam ${periodName}`}
       onChange={(e) => { if (validDate(e.target.value)) change('date', e.target.value); }}
       onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch { /* native input remains usable */ } }} />
   </label>;
+  if (period === 'daily') return picker;
+  return <div className="bay-period-control">
+    <button type="button" aria-label={`${periodName} sebelumnya`} disabled={!validDate(previous)} onClick={() => change('date', previous)}><ChevronLeft size={16}/></button>
+    {picker}
+    <button type="button" aria-label={`${periodName} berikutnya`} disabled={!validDate(next)} onClick={() => change('date', next)}><ChevronRight size={16}/></button>
+  </div>;
 }
 function Heading({ title, filters, summary = false }) {
   return <header className="bay-heading">
@@ -181,7 +223,7 @@ function DivisionProgress({ groups, query, manager }) {
 export function Dashboard() {
   const { user } = useAuth();
   const filters = useFilters();
-  const { data, error, retry } = useDayData(filters.query, true);
+  const { data, error, retry } = useReportData(filters.query, true);
   const staff = user.role === 'staff';
   const groups = data?.summary.divisions || [];
   const recent = data?.reports || [];
@@ -231,17 +273,17 @@ function SummaryGroup({ group, query, summaryOnly }) {
       </>}
   </article>;
 }
-export function Summary() {
+export function Summary({ period = 'daily' }) {
   const { user } = useAuth();
-  const filters = useFilters();
-  const { data, error, retry } = useDayData(filters.query, false);
+  const filters = useFilters(period);
+  const { data, error, retry } = useReportData(filters.query, false);
   const [params] = useSearchParams();
   const staff = user.role === 'staff';
   const groups = (data?.summary.divisions || []).filter(g => !staff || g.division === user.division);
   const selected = groups.some(g => g.division === params.get('division')) ? params.get('division') : '';
   const visible = groups.filter(g => !selected || g.division === selected);
   return <div className="bay-dash">
-    <Heading title="Ringkasan harian" filters={filters} summary/>
+    <Heading title={summaryTitles[period]} filters={filters} summary/>
     {!data ? <LoadState error={error} retry={retry}/> : <>
       <section className="bay-summary-banner"><span className="bay-summary-icon"><Layers3 size={24}/></span><div>
         <h2>{user.role === 'director' ? 'Ringkasan Manajer dan Supervisor' : staff ? 'Ringkasan ' + user.division : 'Ringkasan delapan divisi'}</h2>
@@ -251,7 +293,7 @@ export function Summary() {
       <div className="bay-group-heading"><h2>{staff ? 'Poin utama saya' : 'Poin utama per divisi'}</h2>
         {!staff && <label className="bay-shift-control"><SlidersHorizontal size={15}/><select aria-label="Pilih divisi" value={selected} onChange={(e)=>filters.change('division',e.target.value)}><option value="">Semua divisi</option>{groups.map(g=><option key={g.division}>{g.division}</option>)}</select><ChevronDown size={13}/></label>}
       </div>
-      <section className="bay-summary-grid">{visible.map(g=><SummaryGroup key={g.division} group={g} query={filters.query} summaryOnly={user.role === 'director'}/>)}</section>
+      <section className="bay-summary-grid">{visible.map(g=><SummaryGroup summaryOnly={user.role === 'director'} key={g.division} group={g} query={filters.query}/>)}</section>
     </>}
   </div>;
 }
