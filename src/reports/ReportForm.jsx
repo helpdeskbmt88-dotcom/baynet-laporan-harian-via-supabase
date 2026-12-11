@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, ClipboardList, FilePlus2, FileText, LoaderCircle, Paperclip, Plus, Save, Send, Sun, Sunset, Trash2, Upload } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth, api } from '../shared.jsx';
@@ -6,6 +6,7 @@ import { Back, details, errorMessage, evidenceDivisions, fileSize, Loading, Noti
 import { activityDuration, formatActivityDuration } from './activity-time.js';
 
 const emptyActivity = () => ({ activity: '', result: '', obstacle: '', followUp: '', detail: '', startTime: '', endTime: '' });
+const autosaveIntervalMs = 5000;
 const accepted = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' };
 function fileMime(file) {
   if (file.type) return file.type;
@@ -48,16 +49,35 @@ function Editor({ initial, user, meta }) {
   const [files, setFiles] = useState([]);
   const [removed, setRemoved] = useState([]);
   const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [fileError, setFileError] = useState('');
-  const [recoveryPath, setRecoveryPath] = useState('');
   const lock = useRef(false);
+  const autosave = useRef(null);
   const messageRef = useRef(null);
   const uploadRef = useRef(null);
   const shownFiles = (record?.attachments || []).filter(f => !removed.includes(f.id));
   const division = initial?.division || user.division;
   const mayAttach = (meta?.attachmentDivisions || evidenceDivisions).includes(division);
   const daily = (meta?.regularDivisions || ['Manajer', 'Supervisor', 'Finance', 'Accounting']).includes(division);
+  const activities = rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, String(value ?? '').trim()])));
+  const draft = { date, shift, activities };
+  const draftKey = JSON.stringify(draft);
+  const [savedDraftKey, setSavedDraftKey] = useState(draftKey);
+  const hasChanges = draftKey !== savedDraftKey || files.length > 0 || removed.length > 0;
+  const autosaving = busy === 'auto';
+  const autosaveStatus = autosaving ? 'Menyimpan perubahan…'
+    : error?.auto ? 'Simpan otomatis gagal'
+    : hasChanges ? 'Perubahan belum tersimpan'
+    : record ? 'Perubahan tersimpan' : 'Simpan otomatis setiap 5 detik';
+
+  useLayoutEffect(() => {
+    autosave.current = () => persist('auto');
+  });
+  useEffect(() => {
+    const timer = window.setInterval(() => autosave.current(), autosaveIntervalMs);
+    return () => window.clearInterval(timer);
+  }, []);
+
   function changeRow(index, key, value) { setRows(previous => previous.map((row, i) => i === index ? { ...row, [key]: value } : row)); }
   function pickFiles(event) {
     const chosen = Array.from(event.target.files);
@@ -71,28 +91,30 @@ function Editor({ initial, user, meta }) {
     }
     setFiles(previous => [...previous, ...chosen]);
   }
-  function showError(message) {
-    setError(message);
-    requestAnimationFrame(() => messageRef.current?.focus());
+  function showError(message, recoveryPath = '', auto = false) {
+    setError({ message, recoveryPath, auto });
+    if (!auto) requestAnimationFrame(() => messageRef.current?.focus());
   }
-  async function persist(submit) {
-    if (lock.current) return;
-    setError(''); setRecoveryPath('');
+  async function persist(mode) {
+    const auto = mode === 'auto';
+    const submit = mode === 'submit';
+    if (lock.current || (auto && (!date || !hasChanges))) return;
+    if (!auto) setError(null);
     if (!date) { showError('Pilih tanggal kerja untuk laporan ini.'); return; }
     if (submit && date > wibDate()) { showError('Laporan untuk tanggal mendatang dapat disimpan sebagai draf.'); return; }
-    const activities = rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, String(v ?? '').trim()])));
     if (submit && activities.some(row => !row.activity || !row.result)) {
       showError('Isi aktivitas dan hasil kerja pada setiap baris sebelum mengirim laporan.'); return;
     }
     if (submit && activities.some(row => Boolean(row.startTime) !== Boolean(row.endTime))) {
       showError('Lengkapi jam mulai dan jam selesai pada aktivitas yang mencantumkan waktu pengerjaan.'); return;
     }
-    lock.current = true; setBusy(submit ? 'submit' : 'save');
+    lock.current = true; setBusy(mode);
     let saved = record;
     try {
-      const body = { date, shift, activities, ...(saved && { version: saved.version }) };
+      const body = { ...draft, ...(saved && { version: saved.version }) };
       ({ report: saved } = await api(saved ? '/reports/' + saved.id : '/reports', { method: saved ? 'PUT' : 'POST', body }));
       setRecord(saved);
+      setSavedDraftKey(draftKey);
       for (const id of removed) {
         ({ report: saved } = await api('/attachments/' + id, { method: 'DELETE' }));
         setRecord(saved); setRemoved(previous => previous.filter(item => item !== id));
@@ -103,19 +125,20 @@ function Editor({ initial, user, meta }) {
         setRecord(saved); setFiles(previous => previous.filter(item => item !== file));
       }
       if (submit) await api('/reports/' + saved.id + '/submit', { method: 'POST', body: { version: saved.version } });
-      navigate('/laporan/' + saved.id, { replace: true });
+      if (auto) setError(previous => previous?.auto ? null : previous);
+      else navigate('/laporan/' + saved.id, { replace: true });
     } catch (err) {
       const fields = err.fields && Object.values(err.fields).filter(v => typeof v === 'string').join(' ');
-      showError([errorMessage(err), fields].filter(Boolean).join(' '));
-      setRecoveryPath(saved ? '/laporan/' + saved.id : '/laporan?' + new URLSearchParams({ mine: '1', date, ...(daily ? {} : { shift }) }));
+      const recoveryPath = saved ? '/laporan/' + saved.id : '/laporan?' + new URLSearchParams({ mine: '1', date, ...(daily ? {} : { shift }) });
+      showError([errorMessage(err), fields].filter(Boolean).join(' '), recoveryPath, auto);
     } finally { lock.current = false; setBusy(''); }
   }
   const backTo = record ? '/laporan/' + record.id : '/laporan';
   return <div className="br-page"><Back to={backTo}>{record ? 'Detail laporan' : 'Daftar laporan'}</Back>
     <header className="br-heading"><div><h1>{initial ? 'Ubah laporan' : 'Buat laporan harian'}</h1><p>{user.name} · {division}</p></div></header>
-    <div ref={messageRef} tabIndex={-1} className="br-error-anchor">{error && <Notice>{error}{recoveryPath && <> <Link to={recoveryPath}>{record ? 'Buka versi tersimpan.' : 'Periksa laporan pada tanggal ini.'}</Link></>}</Notice>}</div>
-    <form className="br-edit-form" onSubmit={e => { e.preventDefault(); persist(true); }} noValidate>
-      <fieldset className="br-plain-fieldset" disabled={Boolean(busy)}>
+    <div ref={messageRef} tabIndex={-1} className="br-error-anchor">{error && <Notice>{error.message}{error.recoveryPath && <> <Link to={error.recoveryPath}>{record ? 'Buka versi tersimpan.' : 'Periksa laporan pada tanggal ini.'}</Link></>}</Notice>}</div>
+    <form className="br-edit-form" onSubmit={e => { e.preventDefault(); persist('submit'); }} noValidate>
+      <fieldset className="br-plain-fieldset" disabled={Boolean(busy) && !autosaving}>
         <section className="br-card br-panel"><h2><CalendarDays size={19}/>Waktu pelaporan</h2>
           <div className="br-form-grid"><label className="br-field"><span>Tanggal kerja <em>*</em></span><input type="date" required value={date} onChange={e => setDate(e.target.value)}/></label>
             <fieldset className="br-shift"><legend>Shift kerja <em>*</em></legend><div>{[['Pagi', Sun], ['Siang', Sunset]].map(([name, Icon]) => <label className={shift === name ? 'br-chosen' : ''} key={name}><input type="radio" name="shift" value={name} checked={shift === name} onChange={() => setShift(name)}/><Icon size={16}/>{name}{shift === name && <Check size={13}/>}</label>)}</div></fieldset>
@@ -126,13 +149,13 @@ function Editor({ initial, user, meta }) {
           <button className="br-btn br-add" type="button" disabled={rows.length >= 30} onClick={() => setRows(prev => [...prev, emptyActivity()])}><Plus size={16}/>Tambah aktivitas</button>
         </section>
         {mayAttach && <section className="br-card br-panel"><h2><Paperclip size={18}/>Lampiran bukti</h2>
-          <div className="br-file-list">{shownFiles.map(file => <div className="br-file" key={file.id}><FileText size={18}/><span><strong>{file.name}</strong><small>{fileSize(file.size)}</small></span><button type="button" className="br-icon-btn br-danger" onClick={() => setRemoved(previous => [...previous, file.id])} aria-label={'Hapus ' + file.name}><Trash2 size={15}/></button></div>)}
-          {files.map((file, i) => <div className="br-file" key={i}><FilePlus2 size={18}/><span><strong>{file.name}</strong><small>{fileSize(file.size)} · Siap diunggah</small></span><button type="button" className="br-icon-btn br-danger" onClick={() => setFiles(previous => previous.filter((_, index) => index !== i))} aria-label={'Batalkan ' + file.name}><Trash2 size={15}/></button></div>)}</div>
+          <div className="br-file-list">{shownFiles.map(file => <div className="br-file" key={file.id}><FileText size={18}/><span><strong>{file.name}</strong><small>{fileSize(file.size)}</small></span><button type="button" className="br-icon-btn br-danger" disabled={autosaving} onClick={() => setRemoved(previous => [...previous, file.id])} aria-label={'Hapus ' + file.name}><Trash2 size={15}/></button></div>)}
+          {files.map((file, i) => <div className="br-file" key={i}><FilePlus2 size={18}/><span><strong>{file.name}</strong><small>{fileSize(file.size)} · Siap diunggah</small></span><button type="button" className="br-icon-btn br-danger" disabled={autosaving} onClick={() => setFiles(previous => previous.filter((_, index) => index !== i))} aria-label={'Batalkan ' + file.name}><Trash2 size={15}/></button></div>)}</div>
           {fileError && <Notice>{fileError}</Notice>}
-          {shownFiles.length + files.length < 5 && <button type="button" className="br-upload" onClick={() => uploadRef.current?.click()}><Upload size={21}/><strong>Pilih berkas bukti</strong><small>JPG, PNG, WebP atau PDF · Maks. 3 MB per berkas · Hingga 5 berkas</small></button>}
+          {shownFiles.length + files.length < 5 && <button type="button" className="br-upload" disabled={autosaving} onClick={() => uploadRef.current?.click()}><Upload size={21}/><strong>Pilih berkas bukti</strong><small>JPG, PNG, WebP atau PDF · Maks. 3 MB per berkas · Hingga 5 berkas</small></button>}
           <input type="file" ref={uploadRef} accept=".png,.jpg,.jpeg,.webp,.pdf" multiple hidden onChange={pickFiles}/>
         </section>}
-        <div className="br-form-actions"><button type="button" className="br-btn br-secondary" onClick={() => persist(false)}>{busy === 'save' ? <LoaderCircle className="br-spin" size={16}/> : <Save size={16}/>}{record?.status === 'revision' ? 'Simpan perubahan' : 'Simpan draf'}</button><button type="submit" className="br-btn br-primary">{busy === 'submit' ? <LoaderCircle className="br-spin" size={16}/> : <Send size={16}/>}Kirim laporan</button></div>
+        <div className="br-form-actions"><span className="br-autosave-status" role="status">{autosaveStatus}</span><button type="button" className="br-btn br-secondary" disabled={autosaving} onClick={() => persist('save')}>{busy === 'save' ? <LoaderCircle className="br-spin" size={16}/> : <Save size={16}/>}{record?.status === 'revision' ? 'Simpan perubahan' : 'Simpan draf'}</button><button type="submit" className="br-btn br-primary" disabled={autosaving}>{busy === 'submit' ? <LoaderCircle className="br-spin" size={16}/> : <Send size={16}/>}Kirim laporan</button></div>
       </fieldset>
     </form>
   </div>;

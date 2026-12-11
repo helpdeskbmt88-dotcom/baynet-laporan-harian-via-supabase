@@ -139,6 +139,7 @@
 .br-page .br-upload { display: grid; justify-items: center; gap: 6px; padding: 23px 10px; border: 1px dashed #a1b7db; border-radius: 9px; background: var(--night-blue-bg, #f5f8ff); color: var(--br-blue); }
 .br-upload strong { font-size: 14px; }.br-upload small { color: var(--night-muted, #687992); font-size: 12px; }
 .br-form-actions { justify-content: flex-end; }
+.br-autosave-status { margin-inline-end: auto; color: var(--br-muted); font-size: 13px; }
 .br-buttons,.br-form-actions { flex-wrap: wrap; }
 .br-confirm,.br-revision-note { display: grid; gap: 10px; padding: 13px; background: var(--night-red-bg, #fff4f3); border-radius: 8px; font-size: 13px; color: var(--night-red, #932d39); white-space: pre-wrap; }
 .br-error-anchor:empty { display: none; }.br-error-anchor { outline: none; }
@@ -160,6 +161,7 @@
 }
 @media (max-width: 520px) {
   .br-form-grid { grid-template-columns: 1fr; }
+  .br-autosave-status { flex-basis: 100%; }
   .br-form-actions .br-btn { flex: 1; }
   .br-list-toolbar { gap: 7px; }
   .br-list-toolbar .br-btn { padding-inline: 10px; }
